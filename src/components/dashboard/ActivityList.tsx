@@ -18,6 +18,8 @@ const ACTION_ICONS: Record<AuditAction, string> = {
   legacy_sync: "sync_problem",
   migration: "move_up",
   edition_create: "event_repeat",
+  event_create: "event_available",
+  event_delete: "event_busy",
   notification_send: "campaign",
 };
 

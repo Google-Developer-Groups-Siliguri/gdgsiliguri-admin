@@ -14,8 +14,16 @@ import { getCurrentAdmin } from "@/lib/auth/session";
 import { loadAudit, loadLiveStatus, loadRegistry, loadSectionStates, type Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
-import type { Edition, Session, Speaker } from "@/lib/schema/v2";
-import { communitySections, editionSections, visibilitySectionId, type SectionDef } from "@/lib/sections/registry";
+import type { EventDoc, Session, Speaker } from "@/lib/schema/v3";
+import {
+  communitySections,
+  eventHref,
+  eventSectionId,
+  eventSections,
+  visibilitySectionId,
+  type RegistryInput,
+  type SectionDef,
+} from "@/lib/sections/registry";
 import { toMillis } from "@/lib/time/tz";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -41,18 +49,29 @@ async function Greeting() {
   );
 }
 
+function spotlightEvent(registry: RegistryInput, now = Date.now()) {
+  const featured = registry.events.find((event) => event.id === registry.featuredEventId);
+  if (featured) return featured;
+  return registry.events
+    .filter((event) => event.startAt && Date.parse(event.endAt ?? event.startAt) >= now)
+    .sort((a, b) => Date.parse(a.startAt!) - Date.parse(b.startAt!))[0];
+}
+
 async function EventSummary() {
-  const { activeEdition } = await loadRegistry();
-  const states = await loadSectionStates([`edition-${activeEdition}`]);
-  const edition = states[`edition-${activeEdition}`]?.published as Edition | undefined;
-  if (!edition?.startAt) return null;
+  const spotlight = spotlightEvent(await loadRegistry());
+  if (!spotlight) return null;
+  const states = await loadSectionStates([eventSectionId(spotlight.id)]);
+  const state = states[eventSectionId(spotlight.id)];
+  const event = (state?.publishedAt ? state.published : state?.draft) as EventDoc | undefined;
+  if (!event?.startAt) return null;
   return (
     <EventCountdown
-      eventAt={toMillis(edition.startAt)}
-      registrationClosesAt={edition.registration?.closesAt ? toMillis(edition.registration.closesAt) : null}
-      venue={edition.venue?.name ?? ""}
-      ticketUrl={edition.registration?.url ?? ""}
-      editHref={`/devfest/${activeEdition}/event`}
+      title={event.title}
+      eventAt={toMillis(event.startAt)}
+      registrationClosesAt={event.registration?.closesAt ? toMillis(event.registration.closesAt) : null}
+      venue={event.online ? "Online" : (event.venue?.name ?? "")}
+      ticketUrl={event.registration?.url ?? ""}
+      editHref={eventHref(spotlight.id)}
     />
   );
 }
@@ -70,14 +89,16 @@ function visibilityOf(def: SectionDef, states: Record<string, SectionState>): Vi
 
 async function SectionGrid() {
   const registry = await loadRegistry();
-  const defs = [...editionSections(registry.activeEdition, registry), ...communitySections()];
+  const spotlight = spotlightEvent(registry);
+  const defs = [...(spotlight ? eventSections(spotlight, registry) : []), ...communitySections()];
   const states = await loadSectionStates([...defs.map((def) => def.id), "site-config"]);
-  const base = `edition-${registry.activeEdition}`;
-  const context = {
-    edition: states[base]?.draft as Edition | undefined,
-    speakers: (states[`${base}-speakers`]?.draft.items ?? []) as Speaker[],
-    sessions: (states[`${base}-sessions`]?.draft.items ?? []) as Session[],
-  };
+  const context = spotlight
+    ? {
+        event: states[eventSectionId(spotlight.id)]?.draft as EventDoc | undefined,
+        speakers: (states[eventSectionId(spotlight.id, "speakers")]?.draft.items ?? []) as Speaker[],
+        sessions: (states[eventSectionId(spotlight.id, "sessions")]?.draft.items ?? []) as Session[],
+      }
+    : {};
   return (
     <div className="grid grid-cols-1 gap-3 compact:grid-cols-2 expanded:grid-cols-3">
       {defs.map((def, index) => {

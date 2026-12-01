@@ -6,7 +6,7 @@ import { EditorFallback } from "@/components/section/EditorFallback";
 import { orNotFound } from "@/lib/cms/load";
 import { loadSection, loadSectionStates } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
-import type { ModuleDoc, SiteApp } from "@/lib/schema/v2";
+import type { ModuleDoc, SiteApp } from "@/lib/schema/v3";
 
 export const metadata: Metadata = { title: "Modules" };
 

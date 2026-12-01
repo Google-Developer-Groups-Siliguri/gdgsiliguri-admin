@@ -9,7 +9,8 @@ import { useRegistry } from "@/components/registry/RegistryProvider";
 import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
-import { TEAM_ROLES, type TeamMember } from "@/lib/schema/v2";
+import { TEAM_ROLES, type TeamMember } from "@/lib/schema/v3";
+import { devfestYearsOf } from "@/lib/sections/registry";
 
 import { PERSON_LINKS, useItemSchema } from "./forms";
 
@@ -18,8 +19,8 @@ const ROLE_LABELS: Record<string, string> = { organizer: "Organizer", volunteer:
 function MemberForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<TeamMember>) {
   const form = useItemForm<TeamMember>(useItemSchema<TeamMember>({ photo: "name" }), item, isNew);
   const warnings = warningsByField(issues);
-  const { editionYears, activeEdition } = useRegistry();
-  const years = [...new Set([...editionYears, activeEdition, ...(item.editions ?? [])])].sort((a, b) => b - a);
+  const { events } = useRegistry();
+  const years = [...new Set([...devfestYearsOf(events), ...(item.editions ?? [])])].sort((a, b) => b - a);
   const { control } = form;
   return (
     <ItemFormShell form={form} formId={formId} item={item} onSubmit={onSubmit}>

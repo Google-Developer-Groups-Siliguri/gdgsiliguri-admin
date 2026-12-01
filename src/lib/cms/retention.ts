@@ -26,14 +26,13 @@ export const KEEP_CONTACT_DAYS = 60;
 
 export async function pruneContacts(now = Date.now()): Promise<number> {
   const firestore = db();
-  const editions = await firestore.collection("editions").get();
-  const endOf = new Map(
-    editions.docs.map((doc) => [Number(doc.id), (doc.get("endAt") as Timestamp | undefined)?.toMillis()]),
-  );
+  const events = await firestore.collection("events").get();
+  const endOf = new Map(events.docs.map((doc) => [doc.id, (doc.get("endAt") as Timestamp | undefined)?.toMillis()]));
   const snapshot = await submissionsRef(firestore).get();
   const stale = snapshot.docs.filter((doc) => {
     if (!doc.get("contact")) return false;
-    const end = endOf.get(Number(doc.get("payload.edition")));
+    const eventId = (doc.get("payload.eventId") as string | undefined) ?? `devfest-${doc.get("payload.edition")}`;
+    const end = endOf.get(eventId);
     return end !== undefined && now - end > KEEP_CONTACT_DAYS * 24 * 3600_000;
   });
   for (let start = 0; start < stale.length; start += 450) {

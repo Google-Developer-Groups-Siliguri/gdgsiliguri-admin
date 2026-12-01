@@ -5,23 +5,21 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "firebase-admin/database";
 import { FieldValue, Timestamp, type Transaction } from "firebase-admin/firestore";
 
-import type { ModuleDoc } from "@/lib/schema/v2";
-import { isItemModule } from "@/lib/schema/v2/modules";
+import { LegacyIncompleteError, LegacyUnavailableError } from "@/lib/legacy/adapter";
+import { buildLegacyBundle, type LegacyBundleId } from "@/lib/legacy/bundles";
+import { legacyContext, legacyImpact } from "@/lib/legacy/impact";
+import type { LegacyNode } from "@/lib/legacy/nodes";
+import type { ModuleDoc } from "@/lib/schema/v3";
+import { isItemModule } from "@/lib/schema/v3";
 import { fromFirestore, toFirestore } from "@/lib/schema/v2/convert";
-import {
-  ALL_LEGACY_EDITION_NODES,
-  visibilitySectionId,
-  type BundleId,
-  type LegacyNode,
-  type SectionDef,
-} from "@/lib/sections/registry";
+import { visibilitySectionId, type SectionDef } from "@/lib/sections/registry";
 import { getSectionDef } from "@/lib/sections/server";
 
-import { buildBundle, bundlePath } from "./bundles";
+import { buildBundle, bundlePath, eventBundleId, type BundleId } from "./bundles";
 import { planListPublish, singletonChanged, withoutMeta } from "./diff";
 import { ContentError, issuesFrom, type PublishWarning } from "./errors";
 import { legacySyncRef, revisionsRef, sectionRef, auditRef, type CmsSectionDoc } from "./paths";
-import { createReader, type Overrides } from "./reader";
+import { createReader, type FirestoreReader, type Overrides } from "./reader";
 import { scheduleRebuild } from "./rebuild";
 import {
   auditEntry,
@@ -49,6 +47,7 @@ export type PublishResult = {
   state: SectionState;
   warnings: PublishWarning[];
   bundles: BundleId[];
+  legacyBundles: LegacyBundleId[];
   legacyNodes: LegacyNode[];
 };
 
@@ -95,24 +94,26 @@ async function releaseLock(def: SectionDef, lockId: string): Promise<void> {
     .catch(() => undefined);
 }
 
-function moduleEditions(value: Doc | undefined): number[] {
+function moduleEvents(value: Doc | undefined): string[] {
   const items = (value?.items ?? []) as Partial<ModuleDoc>[];
-  return items.flatMap((module) => (typeof module.edition === "number" ? [module.edition] : []));
+  return items.flatMap((module) => (typeof module.eventId === "string" ? [module.eventId] : []));
 }
 
-type Impact = { bundles: BundleId[]; legacyNodes: LegacyNode[] };
+type Impact = { bundles: BundleId[]; legacyBundles: LegacyBundleId[]; legacyNodes: LegacyNode[] };
 
-export function impactOf(def: SectionDef, previous: Doc, next: Doc): Impact {
+export function impactOf(def: SectionDef, previous: Doc, next: Doc): BundleId[] {
   const bundles = new Set<BundleId>(def.bundles);
-  const legacy = new Set<LegacyNode>(def.legacyNodes);
-  if (def.id === "site-config" && previous.activeEdition !== next.activeEdition) {
-    bundles.add(`edition-${next.activeEdition as number}`);
-    ALL_LEGACY_EDITION_NODES.forEach((node) => legacy.add(node));
-  }
   if (def.id === "modules") {
-    for (const year of [...moduleEditions(previous), ...moduleEditions(next)]) bundles.add(`edition-${year}`);
+    for (const eventId of [...moduleEvents(previous), ...moduleEvents(next)]) bundles.add(eventBundleId(eventId));
   }
-  return { bundles: [...bundles], legacyNodes: [...legacy] };
+  return [...bundles];
+}
+
+async function fullImpact(def: SectionDef, previous: Doc, next: Doc, read: FirestoreReader): Promise<Impact> {
+  const bundles = impactOf(def, previous, next);
+  const site = (await read.doc("site/config")) as { featuredEventId?: string } | null;
+  const legacy = legacyImpact(def, legacyContext(site ?? {}, await read.events()), previous, next);
+  return { bundles, legacyBundles: legacy.bundles, legacyNodes: legacy.nodes };
 }
 
 function validate(def: SectionDef, draft: Doc): Doc {
@@ -136,6 +137,24 @@ type CommitInput = {
   options: PublishOptions;
   impact: Impact;
 };
+
+async function buildLegacyBundles(ids: LegacyBundleId[], read: FirestoreReader, generatedAt: string) {
+  if (!ids.length) return [];
+  try {
+    return await Promise.all(
+      ids.map(async (id) => ({
+        id: id as string,
+        data: toFirestore(await buildLegacyBundle(id, read.legacy(), { generatedAt })),
+      })),
+    );
+  } catch (error) {
+    if (error instanceof LegacyUnavailableError) return [];
+    if (error instanceof LegacyIncompleteError) {
+      throw new ContentError(`${error.message} Add them before publishing.`, "invalid");
+    }
+    throw error;
+  }
+}
 
 async function commit(tx: Transaction, { def, value, actor, lockId, options, impact }: CommitInput) {
   const firestore = db();
@@ -173,10 +192,11 @@ async function commit(tx: Transaction, { def, value, actor, lockId, options, imp
   }
 
   const generatedAt = new Date().toISOString();
-  const bundles = await Promise.all(
-    impact.bundles.map(async (id) => ({ id, data: toFirestore(await buildBundle(id, read, { generatedAt })) })),
+  const built = await Promise.all(
+    impact.bundles.map(async (id) => ({ id: id as string, data: toFirestore(await buildBundle(id, read, { generatedAt })) })),
   );
-  for (const bundle of bundles) {
+  const legacy = await buildLegacyBundles(impact.legacyBundles, read, generatedAt);
+  for (const bundle of [...built, ...legacy]) {
     const bytes = Buffer.byteLength(JSON.stringify(fromFirestore(bundle.data)));
     if (bytes > MAX_BUNDLE_BYTES) {
       throw new ContentError(
@@ -186,6 +206,7 @@ async function commit(tx: Transaction, { def, value, actor, lockId, options, imp
     }
     writes.push((t) => t.set(firestore.doc(bundlePath(bundle.id)), bundle.data));
   }
+  if (impact.legacyBundles.length && !legacy.length) impact.legacyNodes = [];
 
   const total = writes.length + 4;
   if (total > MAX_WRITES) {
@@ -235,9 +256,10 @@ export async function publish(
   try {
     value = validate(def, parseValue(def, doc.draft));
     const previous = parseValue(def, doc.published);
-    const issues = await crossSectionIssues(def, value, createReader(db()));
+    const read = createReader(db());
+    const issues = await crossSectionIssues(def, value, read);
     if (issues.length) throw new ContentError("Fix the highlighted problems before publishing.", "invalid", issues);
-    impact = impactOf(def, previous, value);
+    impact = await fullImpact(def, previous, value, read);
     await db().runTransaction((tx) => commit(tx, { def, value, actor, lockId, options, impact }));
   } catch (error) {
     await releaseLock(def, lockId);
@@ -250,10 +272,7 @@ export async function publish(
     const sync = await syncLegacy(impact.legacyNodes, actor, options.legacyDatabase).catch(() => null);
     if (!sync || sync.failed.length) warnings.push("legacy_sync_pending");
   }
-  const siteActive = (await createReader(db()).doc("site/config"))?.activeEdition;
-  if (impact.bundles.some((bundle) => bundle === "home" || bundle === `edition-${siteActive}`)) {
-    await scheduleRebuild(actor).catch(() => undefined);
-  }
+  if (impact.bundles.length) await scheduleRebuild(actor).catch(() => undefined);
   await pruneRevisions(def.id).catch(() => undefined);
   return { state: await getSection(def.id), warnings, ...impact };
 }
@@ -281,7 +300,7 @@ async function ensureModuleSections(value: Doc): Promise<void> {
 export type ToggleOptions = { publishDraft?: boolean };
 
 function itemNoun(def: SectionDef): string {
-  return def.label.replace(/^\d{4} · /, "").toLowerCase();
+  return def.label.replace(/^.* · /, "").toLowerCase();
 }
 
 async function publishPendingDraft(def: SectionDef, actor: Actor): Promise<void> {
@@ -327,7 +346,7 @@ export async function toggleSection(
     if (enabled && options.publishDraft && ownerId !== def.id) await publishPendingDraft(def, actor);
     const sections = (owner.published.sections ?? {}) as Record<string, boolean>;
     if (sections[def.visibilityKey.key] === enabled) {
-      return { state: owner, warnings: [], bundles: [], legacyNodes: [] };
+      return { state: owner, warnings: [], bundles: [], legacyBundles: [], legacyNodes: [] };
     }
     const draft = { ...owner.published, sections: { ...sections, [def.visibilityKey.key]: enabled } };
     const saved = await saveDraft(ownerId, draft, owner.draftVersion, actor);
@@ -345,12 +364,19 @@ export async function toggleSection(
   }
 }
 
-export async function rebuildBundles(ids: BundleId[], actor: Actor): Promise<void> {
+export async function rebuildBundles(
+  ids: BundleId[],
+  actor: Actor,
+  legacyIds: LegacyBundleId[] = ["home"],
+): Promise<void> {
   const firestore = db();
   const read = createReader(firestore);
   const generatedAt = new Date().toISOString();
   const batch = firestore.batch();
   for (const id of ids) batch.set(firestore.doc(bundlePath(id)), toFirestore(await buildBundle(id, read, { generatedAt })));
+  for (const bundle of await buildLegacyBundles(legacyIds, read, generatedAt)) {
+    batch.set(firestore.doc(bundlePath(bundle.id)), bundle.data);
+  }
   await batch.commit();
   await scheduleRebuild(actor).catch(() => undefined);
 }

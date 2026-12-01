@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { adminFirestoreFor } from "@/lib/firebase/admin-app";
 import { homeBundle, editionBundle, editionsBundle } from "@/lib/schema/v2/bundles";
+import { eventBundle, eventsBundle, siteBundle } from "@/lib/schema/v3/bundles";
 import { fromFirestore } from "@/lib/schema/v2/convert";
 import { firestoreDoc, migrationActor, resetV2Data, rtdbValue } from "@/test/v2-reset";
 import { seed } from "./test-data";
@@ -54,21 +55,22 @@ beforeEach(async () => {
 
 describe("migration", () => {
   it("creates every section at version 1 with the draft equal to published", async () => {
-    const partners = await getSection("edition-2026-partners");
+    const partners = await getSection("event-devfest-2026--partners");
     expect(partners).toMatchObject({ version: 1, draftVersion: 1, hasDraftChanges: false });
     expect((partners.draft as Items).items).toHaveLength(11);
-    expect(await listRevisions("edition-2025-sessions")).toMatchObject([
+    expect(await listRevisions("event-devfest-2025--sessions")).toMatchObject([
       { version: 1, note: "Migrated from RTDB (test)", itemCount: 12 },
     ]);
   });
 
   it("writes public docs with Timestamps and no ids", async () => {
     const session = await firestoreDoc<{ startAt: Timestamp; id?: string }>(
-      "editions/2025/sessions/supercharge-app-dev-with-gen-ai-utilery-1000",
+      "events/devfest-2025/sessions/supercharge-app-dev-with-gen-ai-utilery-1000",
     );
     expect(session?.startAt.toDate().toISOString()).toBe("2025-11-16T04:30:00.000Z");
     expect(session).not.toHaveProperty("id");
-    expect((await firestoreDoc("site/config"))?.activeEdition).toBe(2026);
+    expect((await firestoreDoc("site/config"))?.featuredEventId).toBe("devfest-2026");
+    expect(await firestoreDoc("events/devfest-2026")).toMatchObject({ type: "devfest", title: "DevFest Siliguri 2026" });
   });
 
   it("builds bundles that pass their schemas", async () => {
@@ -76,6 +78,10 @@ describe("migration", () => {
     expect(editionBundle.safeParse(await bundle("edition-2026")).success).toBe(true);
     expect(editionBundle.safeParse(await bundle("edition-2025")).success).toBe(true);
     expect(editionsBundle.safeParse(await bundle("editions")).success).toBe(true);
+    expect(siteBundle.safeParse(await bundle("site")).success).toBe(true);
+    expect(eventsBundle.safeParse(await bundle("events")).success).toBe(true);
+    expect(eventBundle.safeParse(await bundle("event-devfest-2026")).success).toBe(true);
+    expect(eventBundle.safeParse(await bundle("event-devfest-2025")).success).toBe(true);
   });
 
   it("leaves RTDB alone and remembers its current hashes", async () => {
@@ -135,33 +141,38 @@ describe("drafts", () => {
 
 describe("publish", () => {
   async function renamePartner(name: string) {
-    const partners = await getSection("edition-2026-partners");
+    const partners = await getSection("event-devfest-2026--partners");
     const items = structuredClone((partners.draft as Items).items);
     items[0] = { ...items[0], name };
-    return saveDraft("edition-2026-partners", { items }, partners.draftVersion, editor);
+    return saveDraft("event-devfest-2026--partners", { items }, partners.draftVersion, editor);
   }
 
   it("writes public docs, bundles, revision, audit and RTDB", async () => {
     await renamePartner("GDG on Campus JGEC");
-    const result = await publish("edition-2026-partners", 1, editor, { note: "Shorter name" });
+    const result = await publish("event-devfest-2026--partners", 1, editor, { note: "Shorter name" });
 
     expect(result.warnings).toEqual([]);
     expect(result.state).toMatchObject({ version: 2, hasDraftChanges: false });
-    expect(result.bundles).toEqual(["home", "edition-2026"]);
+    expect(result.bundles).toEqual(["event-devfest-2026", "site"]);
+    expect(result.legacyBundles).toEqual(["edition-2026", "home"]);
     const doc = await firestoreDoc<{ name: string; updatedAt: Timestamp }>(
-      "editions/2026/partners/gdg-on-campus-jalpaiguri-govt-engineering-college",
+      "events/devfest-2026/partners/gdg-on-campus-jalpaiguri-govt-engineering-college",
     );
     expect(doc?.name).toBe("GDG on Campus JGEC");
     expect(((await bundle("home")).partners as { name: string }[])[0].name).toBe("GDG on Campus JGEC");
     expect(((await bundle("edition-2026")).partners as { name: string }[])[0].name).toBe("GDG on Campus JGEC");
     expect((await bundle("edition-2026")).sourceVersions).toMatchObject({ "edition-2026-partners": 2 });
-    expect(await listRevisions("edition-2026-partners")).toMatchObject([
+    expect(((await bundle("event-devfest-2026")).partners as { name: string }[])[0].name).toBe("GDG on Campus JGEC");
+    expect((await bundle("event-devfest-2026")).sourceVersions).toMatchObject({ "event-devfest-2026--partners": 2 });
+    const site = (await bundle("site")) as { featured: { partners: { name: string }[] } };
+    expect(site.featured.partners[0].name).toBe("GDG on Campus JGEC");
+    expect(await listRevisions("event-devfest-2026--partners")).toMatchObject([
       { version: 2, note: "Shorter name" },
       { version: 1 },
     ]);
-    expect((await listAudit({ sectionId: "edition-2026-partners", limit: 1 })).entries[0]).toMatchObject({
+    expect((await listAudit({ sectionId: "event-devfest-2026--partners", limit: 1 })).entries[0]).toMatchObject({
       action: "publish",
-      summary: "Published 2026 · Community partners (11 items)",
+      summary: "Published DevFest Siliguri 2026 · Community partners (11 items)",
     });
     const live = (await rtdbValue("communityPartners")) as { data: { communityName: string }[] };
     expect(live.data[0].communityName).toBe("GDG on Campus JGEC");
@@ -192,18 +203,18 @@ describe("publish", () => {
   });
 
   it("checks session speakers against the published speakers", async () => {
-    const sessions = await getSection("edition-2025-sessions");
+    const sessions = await getSection("event-devfest-2025--sessions");
     const items = structuredClone((sessions.draft as Items).items);
     items[1] = { ...items[1], speakerIds: ["nobody"] };
-    await saveDraft("edition-2025-sessions", { items }, 1, editor);
-    const error = await expectContentError(publish("edition-2025-sessions", 1, editor), "invalid");
+    await saveDraft("event-devfest-2025--sessions", { items }, 1, editor);
+    const error = await expectContentError(publish("event-devfest-2025--sessions", 1, editor), "invalid");
     expect(error.issues[0]).toMatchObject({ path: ["items", 1, "speakerIds", 0] });
   });
 
   it("refuses a stale version and a publish already in progress", async () => {
     await renamePartner("A");
-    await publish("edition-2026-partners", 1, editor);
-    await expectContentError(publish("edition-2026-partners", 1, editor), "stale_version");
+    await publish("event-devfest-2026--partners", 1, editor);
+    await expectContentError(publish("event-devfest-2026--partners", 1, editor), "stale_version");
 
     await sectionRef(adminFirestoreFor(), "faqs").update({
       publishLock: { id: "other", by: owner.email, expiresAt: new Date(Date.now() + 60_000) },
@@ -212,18 +223,18 @@ describe("publish", () => {
   });
 
   it("refuses a bundle over 800 KB", async () => {
-    const faqs = await getSection("edition-2026-faqs");
+    const faqs = await getSection("event-devfest-2026--faqs");
     const long = "x".repeat(4_900);
     const items = Array.from({ length: 180 }, (_, index) => ({ question: `Q${index}`, answer: long, order: index }));
-    await saveDraft("edition-2026-faqs", { items: [...(faqs.draft as Items).items, ...items] }, 1, editor);
-    await expectContentError(publish("edition-2026-faqs", 1, editor), "bundle_too_large");
-    expect((await getSection("edition-2026-faqs")).version).toBe(1);
+    await saveDraft("event-devfest-2026--faqs", { items: [...(faqs.draft as Items).items, ...items] }, 1, editor);
+    await expectContentError(publish("event-devfest-2026--faqs", 1, editor), "bundle_too_large");
+    expect((await getSection("event-devfest-2026--faqs")).version).toBe(1);
   });
 
   it("still succeeds when RTDB is unreachable and keeps the node pending", async () => {
     process.env.LEGACY_RTDB_TIMEOUT_MS = "1000";
     await renamePartner("Offline");
-    const result = await publish("edition-2026-partners", 1, editor, { legacyDatabase: deadDatabase() });
+    const result = await publish("event-devfest-2026--partners", 1, editor, { legacyDatabase: deadDatabase() });
     expect(result.warnings).toEqual(["legacy_sync_pending"]);
     expect(result.state.version).toBe(2);
     const pending = (await readLegacySyncState()).pending.communityPartners;
@@ -270,54 +281,54 @@ describe("legacy sync drift", () => {
 
 describe("toggle", () => {
   it("turns partners off through the edition doc and leaves other draft fields alone", async () => {
-    const result = await toggleSection("edition-2026-partners", false, editor);
-    expect(result.state.id).toBe("edition-2026");
+    const result = await toggleSection("event-devfest-2026--partners", false, editor);
+    expect(result.state.id).toBe("event-devfest-2026");
     expect((await bundle("edition-2026")).partners).toEqual([]);
     expect((await bundle("home")).partners).toEqual([]);
     expect(((await rtdbValue("communityPartners")) as { enabled: boolean }).enabled).toBe(false);
-    const edition = await getSection("edition-2026");
+    const edition = await getSection("event-devfest-2026");
     expect((edition.published.sections as Record<string, boolean>).partners).toBe(false);
     expect(edition.published.title).toBe("DevFest Siliguri 2026");
-    expect((await listAudit({ sectionId: "edition-2026", limit: 1 })).entries[0]).toMatchObject({
+    expect((await listAudit({ sectionId: "event-devfest-2026", limit: 1 })).entries[0]).toMatchObject({
       action: "toggle",
-      summary: "Turned 2026 · Community partners off",
+      summary: "Turned DevFest Siliguri 2026 · Community partners off",
     });
   });
 
   it("refuses while the owning doc has unpublished edits", async () => {
-    const edition = await getSection("edition-2026");
-    await saveDraft("edition-2026", { ...edition.draft, title: "Changed" }, 1, editor);
-    const error = await expectContentError(toggleSection("edition-2026-faqs", false, editor), "owner_has_draft");
-    expect(error.message).toBe("Publish or discard the pending 2026 · Event changes first.");
+    const edition = await getSection("event-devfest-2026");
+    await saveDraft("event-devfest-2026", { ...edition.draft, title: "Changed" }, 1, editor);
+    const error = await expectContentError(toggleSection("event-devfest-2026--faqs", false, editor), "owner_has_draft");
+    expect(error.message).toBe("Publish or discard the pending DevFest Siliguri 2026 · Details changes first.");
   });
 
   it("refuses to turn on a section with nothing published", async () => {
-    const error = await expectContentError(toggleSection("edition-2026-speakers", true, editor), "invalid");
+    const error = await expectContentError(toggleSection("event-devfest-2026--speakers", true, editor), "invalid");
     expect(error.issues[0]).toMatchObject({ path: ["sections", "speakers"] });
     expect(error.message).toBe("Publish at least one item before turning speakers on");
-    expect((await getSection("edition-2026")).hasDraftChanges).toBe(false);
+    expect((await getSection("event-devfest-2026")).hasDraftChanges).toBe(false);
   });
 
   it("can turn a section on after an earlier attempt failed", async () => {
-    await expectContentError(toggleSection("edition-2026-speakers", true, editor), "invalid");
+    await expectContentError(toggleSection("event-devfest-2026--speakers", true, editor), "invalid");
     const speaker = { name: "Vrijraj Singh", photo: { url: "https://ik.imagekit.io/x/v.png", alt: "Vrijraj" } };
-    await saveDraft("edition-2026-speakers", { items: [speaker] }, 1, editor);
-    await toggleSection("edition-2026-speakers", true, editor, { publishDraft: true });
-    expect(((await getSection("edition-2026")).published.sections as Record<string, boolean>).speakers).toBe(true);
+    await saveDraft("event-devfest-2026--speakers", { items: [speaker] }, 1, editor);
+    await toggleSection("event-devfest-2026--speakers", true, editor, { publishDraft: true });
+    expect(((await getSection("event-devfest-2026")).published.sections as Record<string, boolean>).speakers).toBe(true);
   });
 
   it("publishes a pending speaker draft before turning speakers on", async () => {
     const speaker = { name: "Vrijraj Singh", photo: { url: "https://ik.imagekit.io/x/v.png", alt: "Vrijraj" } };
-    await saveDraft("edition-2026-speakers", { items: [speaker] }, 1, editor);
-    await toggleSection("edition-2026-speakers", true, editor, { publishDraft: true });
-    expect((await getSection("edition-2026-speakers")).hasDraftChanges).toBe(false);
-    expect(await firestoreDoc("editions/2026/speakers/vrijraj-singh")).toMatchObject({ name: "Vrijraj Singh" });
+    await saveDraft("event-devfest-2026--speakers", { items: [speaker] }, 1, editor);
+    await toggleSection("event-devfest-2026--speakers", true, editor, { publishDraft: true });
+    expect((await getSection("event-devfest-2026--speakers")).hasDraftChanges).toBe(false);
+    expect(await firestoreDoc("events/devfest-2026/speakers/vrijraj-singh")).toMatchObject({ name: "Vrijraj Singh" });
     expect((await bundle("edition-2026")).speakers).toMatchObject([{ name: "Vrijraj Singh" }]);
   });
 
   it("explains why it can't turn on a section with nothing to publish", async () => {
     const error = await expectContentError(
-      toggleSection("edition-2026-speakers", true, editor, { publishDraft: true }),
+      toggleSection("event-devfest-2026--speakers", true, editor, { publishDraft: true }),
       "invalid",
     );
     expect(error.message).toBe("Add at least one item to speakers before showing it on the website.");
@@ -330,19 +341,19 @@ describe("toggle", () => {
   });
 
   it("is not available for the edition doc itself", async () => {
-    await expectContentError(toggleSection("edition-2026", false, editor), "not_toggleable");
+    await expectContentError(toggleSection("event-devfest-2026", false, editor), "not_toggleable");
   });
 });
 
 describe("revert", () => {
   it("loads an old revision into the draft and keeps the current on/off switches", async () => {
-    const [migrated] = await listRevisions("edition-2026");
-    await toggleSection("edition-2026-faqs", false, editor);
-    const edition = await getSection("edition-2026");
-    await saveDraft("edition-2026", { ...edition.draft, title: "Renamed" }, edition.draftVersion, editor);
-    await publish("edition-2026", edition.version, editor);
+    const [migrated] = await listRevisions("event-devfest-2026");
+    await toggleSection("event-devfest-2026--faqs", false, editor);
+    const edition = await getSection("event-devfest-2026");
+    await saveDraft("event-devfest-2026", { ...edition.draft, title: "Renamed" }, edition.draftVersion, editor);
+    await publish("event-devfest-2026", edition.version, editor);
 
-    const reverted = await revertToRevision("edition-2026", migrated.id, owner);
+    const reverted = await revertToRevision("event-devfest-2026", migrated.id, owner);
     expect(reverted.draft.title).toBe("DevFest Siliguri 2026");
     expect((reverted.draft.sections as Record<string, boolean>).faqs).toBe(false);
     expect(reverted.published.title).toBe("Renamed");

@@ -65,7 +65,7 @@ function RoleAwareNav(props: NavProps) {
 
 type AppFrameProps = { shellPromise: ShellPromise; registry: Promise<RegistryInput>; children: ReactNode };
 
-const FALLBACK_REGISTRY: RegistryInput = { activeEdition: new Date().getFullYear(), editionYears: [], modules: [] };
+const FALLBACK_REGISTRY: RegistryInput = { featuredEventId: null, events: [], modules: [] };
 
 export function AppFrame({ shellPromise, registry, children }: AppFrameProps) {
   const pathname = usePathname();

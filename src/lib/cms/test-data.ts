@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { DEFAULT_FROM_RTDB_OPTIONS, fromRtdb, type V2Data } from "@/lib/legacy/from-rtdb";
-import type { Blog, ModuleDoc, ModuleItem, ShowcaseItem } from "@/lib/schema/v2";
+import { upgradeData, type V3Data } from "@/lib/legacy/upgrade";
+import type { Blog, ModuleDoc, ModuleItem, ShowcaseItem } from "@/lib/schema/v3";
 
 import type { BundleReader } from "./bundles";
 
@@ -19,6 +20,10 @@ export function backfill(root: Record<string, unknown> = seed): V2Data {
   return fromRtdb(structuredClone(root), { ...DEFAULT_FROM_RTDB_OPTIONS, appSettings: TEST_APP_SETTINGS });
 }
 
+export function backfillV3(root: Record<string, unknown> = seed): V3Data {
+  return upgradeData(backfill(root));
+}
+
 export type Extras = {
   blogs?: Blog[];
   showcase?: ShowcaseItem[];
@@ -27,22 +32,21 @@ export type Extras = {
   versions?: Record<string, number>;
 };
 
-export function memoryReader(data: V2Data, extras: Extras = {}): BundleReader {
+export function memoryReader(data: V3Data, extras: Extras = {}): BundleReader {
   return {
     site: async () => data.site,
-    editions: async () => Object.values(data.editions).map((content) => content.doc),
-    editionContent: async (year) => {
-      const content = data.editions[year];
-      if (!content) throw new Error(`No edition ${year}`);
+    events: async () => data.events.map((content) => content.doc),
+    eventContent: async (id) => {
+      const content = data.events.find((entry) => entry.doc.id === id);
+      if (!content) throw new Error(`No event ${id}`);
       return content;
     },
     team: async () => data.team,
-    events: async () => data.events,
     testimonials: async () => data.testimonials,
     faqs: async () => data.faqs,
     blogs: async () => extras.blogs ?? [],
     showcase: async () => extras.showcase ?? [],
-    modules: async () => extras.modules ?? [],
+    modules: async () => extras.modules ?? data.modules,
     moduleItems: async (id) => extras.moduleItems?.[id] ?? [],
     sourceVersions: async () => extras.versions ?? {},
   };

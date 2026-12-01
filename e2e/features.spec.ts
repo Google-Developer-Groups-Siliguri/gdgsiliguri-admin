@@ -67,6 +67,8 @@ test("showcase: an ingested project is approved into the 2025 bundle", async ({ 
   await expect(page.getByText("Approved and published.").first()).toBeVisible();
   const bundle = (await readFirestoreDoc("bundles/edition-2025")) as { showcase: Json[] };
   expect(bundle.showcase.map((item) => item.title)).toContain("KrishiMitra");
+  const eventPage = (await readFirestoreDoc("bundles/event-devfest-2025")) as { showcase: Json[] };
+  expect(eventPage.showcase.map((item) => item.title)).toContain("KrishiMitra");
   expect(JSON.stringify(bundle)).not.toContain("priya@example.com");
 });
 

@@ -3,46 +3,79 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { z } from "zod";
 
 import { editionBundle, editionsBundle, homeBundle } from "../src/lib/schema/v2/bundles";
-import { SCHEMA_VERSION, strict } from "../src/lib/schema/v2";
-
-const OUT_DIR = new URL("../schema/v2/", import.meta.url);
+import { SCHEMA_VERSION as V2_VERSION, strict as v2 } from "../src/lib/schema/v2";
+import { eventBundle, eventsBundle, siteBundle } from "../src/lib/schema/v3/bundles";
+import { SCHEMA_VERSION as V3_VERSION, strict as v3 } from "../src/lib/schema/v3";
 
 const withoutId = <T extends z.ZodObject>(schema: T) => schema.omit({ id: true } as never);
 
-const DOCS: Record<string, z.ZodType> = {
-  "site-config": strict.siteConfig,
-  "site-app": strict.siteAppBase,
-  edition: strict.editionBase,
-  session: withoutId(strict.sessionBase),
-  speaker: withoutId(strict.speaker),
-  sponsor: withoutId(strict.sponsor),
-  partner: withoutId(strict.partner),
-  faq: withoutId(strict.faq),
-  "team-member": withoutId(strict.teamMember),
-  "community-event": withoutId(strict.communityEventBase),
-  testimonial: withoutId(strict.testimonial),
-  blog: withoutId(strict.blog),
-  showcase: withoutId(strict.showcaseItem),
-  module: withoutId(strict.moduleDocBase),
-  "module-item-cards": withoutId(strict.cardItem),
-  "module-item-gallery": withoutId(strict.galleryItem),
-  "module-item-links": withoutId(strict.linkItem),
-  "bundle-home": homeBundle,
-  "bundle-edition": editionBundle,
-  "bundle-editions": editionsBundle,
-};
+type SchemaSet = { dir: string; version: number; docs: Record<string, z.ZodType> };
+
+const SETS: SchemaSet[] = [
+  {
+    dir: "v2",
+    version: V2_VERSION,
+    docs: {
+      "site-config": v2.siteConfig,
+      "site-app": v2.siteAppBase,
+      edition: v2.editionBase,
+      session: withoutId(v2.sessionBase),
+      speaker: withoutId(v2.speaker),
+      sponsor: withoutId(v2.sponsor),
+      partner: withoutId(v2.partner),
+      faq: withoutId(v2.faq),
+      "team-member": withoutId(v2.teamMember),
+      "community-event": withoutId(v2.communityEventBase),
+      testimonial: withoutId(v2.testimonial),
+      blog: withoutId(v2.blog),
+      showcase: withoutId(v2.showcaseItem),
+      module: withoutId(v2.moduleDocBase),
+      "module-item-cards": withoutId(v2.cardItem),
+      "module-item-gallery": withoutId(v2.galleryItem),
+      "module-item-links": withoutId(v2.linkItem),
+      "bundle-home": homeBundle,
+      "bundle-edition": editionBundle,
+      "bundle-editions": editionsBundle,
+    },
+  },
+  {
+    dir: "v3",
+    version: V3_VERSION,
+    docs: {
+      "site-config": v3.siteConfig,
+      "site-app": v3.siteAppBase,
+      event: v3.eventBase,
+      session: withoutId(v3.sessionBase),
+      speaker: withoutId(v3.speaker),
+      sponsor: withoutId(v3.sponsor),
+      partner: withoutId(v3.partner),
+      faq: withoutId(v3.faq),
+      "team-member": withoutId(v3.teamMember),
+      testimonial: withoutId(v3.testimonial),
+      blog: withoutId(v3.blog),
+      showcase: withoutId(v3.showcaseItem),
+      module: withoutId(v3.moduleDocBase),
+      "module-item-cards": withoutId(v3.cardItem),
+      "module-item-gallery": withoutId(v3.galleryItem),
+      "module-item-links": withoutId(v3.linkItem),
+      "bundle-site": siteBundle,
+      "bundle-events": eventsBundle,
+      "bundle-event": eventBundle,
+    },
+  },
+];
 
 function title(name: string): string {
   return name.replace(/(^|-)(\w)/g, (_, __, letter: string) => letter.toUpperCase());
 }
 
-export function renderSchemas(): Record<string, string> {
+export function renderSchemas({ dir, version, docs }: SchemaSet): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(DOCS).map(([name, schema]) => {
+    Object.entries(docs).map(([name, schema]) => {
       const json = {
-        $id: `https://gdgsiliguri.com/schema/v2/${name}.schema.json`,
+        $id: `https://gdgsiliguri.com/schema/${dir}/${name}.schema.json`,
         title: title(name),
-        "x-schema-version": SCHEMA_VERSION,
+        "x-schema-version": version,
         ...z.toJSONSchema(schema, { io: "output", unrepresentable: "any" }),
       };
       return [`${name}.schema.json`, `${JSON.stringify(json, null, 2)}\n`];
@@ -50,47 +83,47 @@ export function renderSchemas(): Record<string, string> {
   );
 }
 
-function committed(): Record<string, string> {
+function outDir(dir: string): URL {
+  return new URL(`../schema/${dir}/`, import.meta.url);
+}
+
+function committed(dir: string): Record<string, string> {
   try {
     return Object.fromEntries(
-      readdirSync(OUT_DIR)
+      readdirSync(outDir(dir))
         .filter((file) => file.endsWith(".schema.json"))
-        .map((file) => [file, readFileSync(new URL(file, OUT_DIR), "utf8")]),
+        .map((file) => [file, readFileSync(new URL(file, outDir(dir)), "utf8")]),
     );
   } catch {
     return {};
   }
 }
 
-function committedVersion(files: Record<string, string>): number | null {
-  const first = Object.values(files)[0];
-  return first ? (JSON.parse(first)["x-schema-version"] as number) : null;
-}
-
 function main() {
-  const next = renderSchemas();
-  const current = committed();
-  const changed = Object.keys({ ...next, ...current }).filter((file) => next[file] !== current[file]);
-
-  if (process.argv.includes("--check")) {
-    if (changed.length === 0) {
-      console.log("schema/v2 is up to date.");
-      return;
+  const check = process.argv.includes("--check");
+  let stale = false;
+  for (const set of SETS) {
+    const next = renderSchemas(set);
+    const current = committed(set.dir);
+    const changed = Object.keys({ ...next, ...current }).filter((file) => next[file] !== current[file]);
+    if (check) {
+      if (changed.length) {
+        stale = true;
+        console.error(`schema/${set.dir} is out of date: ${changed.join(", ")}`);
+      } else {
+        console.log(`schema/${set.dir} is up to date.`);
+      }
+      continue;
     }
-    const bumped = committedVersion(current) !== SCHEMA_VERSION;
-    console.error(`schema/v2 is out of date: ${changed.join(", ")}`);
-    console.error(
-      bumped
-        ? "Run npm run schema:export and commit the result."
-        : "Run npm run schema:export, commit the result, and bump SCHEMA_VERSION if clients must change.",
-    );
+    rmSync(outDir(set.dir), { recursive: true, force: true });
+    mkdirSync(outDir(set.dir), { recursive: true });
+    for (const [file, content] of Object.entries(next)) writeFileSync(new URL(file, outDir(set.dir)), content);
+    console.log(`Wrote ${Object.keys(next).length} schemas to schema/${set.dir} (${changed.length} changed).`);
+  }
+  if (stale) {
+    console.error("Run npm run schema:export and commit the result. schema/v2 is the current app's contract: keep it unchanged.");
     process.exit(1);
   }
-
-  rmSync(OUT_DIR, { recursive: true, force: true });
-  mkdirSync(OUT_DIR, { recursive: true });
-  for (const [file, content] of Object.entries(next)) writeFileSync(new URL(file, OUT_DIR), content);
-  console.log(`Wrote ${Object.keys(next).length} schemas to schema/v2 (${changed.length} changed).`);
 }
 
 main();

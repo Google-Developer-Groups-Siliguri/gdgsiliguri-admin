@@ -1,23 +1,53 @@
-import type { NavGroup } from "@/components/m3/navigation";
-import { isItemModule } from "@/lib/schema/v2/modules";
-import type { RegistryInput } from "@/lib/sections/registry";
+import { EVENT_TYPE_ICONS } from "@/components/events/event-types";
+import type { NavGroup, NavItem } from "@/components/m3/navigation";
+import { isItemModule } from "@/lib/schema/v3";
+import { EVENT_PAGES, eventHref, type EventSummary, type RegistryInput } from "@/lib/sections/registry";
 
-export const EDITION_PAGES = [
-  { route: "event", label: "Event", icon: "event" },
-  { route: "schedule", label: "Agenda", icon: "schedule" },
-  { route: "speakers", label: "Speakers", icon: "record_voice_over" },
-  { route: "sponsors", label: "Sponsors", icon: "handshake" },
-  { route: "partners", label: "Partners", icon: "diversity_3" },
-  { route: "faq", label: "FAQ", icon: "quiz" },
-] as const;
+const MAX_SHORTCUTS = 4;
+const DAY_MS = 24 * 3600_000;
 
-export function editionFromPath(pathname: string): number | null {
-  const match = /^\/devfest\/(\d{4})(?:\/|$)/.exec(pathname);
-  return match ? Number(match[1]) : null;
+export function eventFromPath(pathname: string): string | null {
+  const match = /^\/events\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/|$)/.exec(pathname);
+  return match ? match[1] : null;
 }
 
-export function navGroups(registry: RegistryInput, pathname: string): NavGroup[] {
-  const year = editionFromPath(pathname) ?? registry.activeEdition;
+function isUpcoming(event: EventSummary, now: number): boolean {
+  const end = Date.parse(event.endAt ?? event.startAt ?? "");
+  return !Number.isFinite(end) || end + DAY_MS >= now;
+}
+
+export function eventShortcuts(events: EventSummary[], now = Date.now()): EventSummary[] {
+  const pinned = events.filter((event) => event.nav?.show);
+  const upcoming = events
+    .filter((event) => isUpcoming(event, now))
+    .sort((a, b) => Date.parse(a.startAt ?? "") - Date.parse(b.startAt ?? ""));
+  const seen = new Set<string>();
+  return [...pinned, ...upcoming]
+    .filter((event) => {
+      if (seen.has(event.id)) return false;
+      seen.add(event.id);
+      return true;
+    })
+    .slice(0, MAX_SHORTCUTS);
+}
+
+function shortcutItem(event: EventSummary): NavItem {
+  const label = event.title || event.id;
+  return { href: eventHref(event.id), label, shortLabel: label.split(" ")[0], icon: EVENT_TYPE_ICONS[event.type] };
+}
+
+function eventGroup(event: EventSummary): NavGroup {
+  return {
+    label: event.title || event.id,
+    icon: EVENT_TYPE_ICONS[event.type],
+    items: EVENT_PAGES.map((page) => ({ href: eventHref(event.id, page.route), label: page.label, icon: page.icon })),
+  };
+}
+
+export function navGroups(registry: RegistryInput, pathname: string, now = Date.now()): NavGroup[] {
+  const currentId = eventFromPath(pathname);
+  const current = registry.events.find((event) => event.id === currentId);
+  const shortcuts = eventShortcuts(registry.events, now).filter((event) => event.id !== current?.id);
   return [
     {
       label: "Overview",
@@ -25,23 +55,19 @@ export function navGroups(registry: RegistryInput, pathname: string): NavGroup[]
       items: [{ href: "/", label: "Dashboard", icon: "dashboard" }],
     },
     {
-      label: `DevFest ${year}`,
-      icon: "festival",
+      label: "Events",
+      icon: "event",
       items: [
-        ...EDITION_PAGES.map((page) => ({
-          href: `/devfest/${year}/${page.route}`,
-          label: page.label,
-          icon: page.icon,
-        })),
-        { href: "/devfest", label: "All editions", shortLabel: "Editions", icon: "event_repeat" },
+        { href: "/events", label: "All events", shortLabel: "Events", icon: "calendar_month" },
+        ...shortcuts.map(shortcutItem),
       ],
     },
+    ...(current ? [eventGroup(current)] : []),
     {
       label: "Community",
       icon: "groups",
       items: [
         { href: "/community/team", label: "Team", icon: "groups" },
-        { href: "/community/events", label: "Events", icon: "calendar_month" },
         { href: "/community/reviews", label: "Reviews", icon: "reviews" },
         { href: "/community/faq", label: "FAQ", icon: "help" },
         { href: "/community/blogs", label: "Blogs", icon: "article" },

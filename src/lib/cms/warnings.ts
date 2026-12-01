@@ -1,4 +1,5 @@
-import type { Edition, Partner, Session, Speaker, Sponsor } from "@/lib/schema/v2";
+import type { EventDoc, Partner, Session, Speaker, Sponsor } from "@/lib/schema/v3";
+import { eventYear } from "@/lib/schema/v3/helpers";
 import { parseSectionId } from "@/lib/sections/registry";
 
 import type { ContentIssue } from "./errors";
@@ -10,7 +11,7 @@ const TEST_TEXT = /\b(e2e|test)\b/i;
 const LONG_GAP_MS = 30 * 60_000;
 const EDGE_MS = 2 * 3600_000;
 
-export type WarningContext = { edition?: Edition; speakers?: Speaker[]; sessions?: Session[] };
+export type WarningContext = { event?: EventDoc; speakers?: Speaker[]; sessions?: Session[] };
 
 function stringPaths(value: unknown, path: Path, test: (text: string) => boolean): Path[] {
   if (typeof value === "string") return test(value) ? [path] : [];
@@ -56,7 +57,7 @@ export function duplicateUrlWarnings(items: { name: string; url?: string }[]): C
 
 const time = (value: string) => Date.parse(value);
 
-export function sessionWarnings(sessions: Session[], { edition, speakers = [] }: WarningContext): ContentIssue[] {
+export function sessionWarnings(sessions: Session[], { event, speakers = [] }: WarningContext): ContentIssue[] {
   const warnings: ContentIssue[] = [];
   const people = new Map(speakers.map((speaker) => [speaker.id, speaker.name]));
   const timed = sessions
@@ -67,7 +68,7 @@ export function sessionWarnings(sessions: Session[], { edition, speakers = [] }:
   timed.forEach(({ session, index }, position) => {
     const start = time(session.startAt);
     const end = time(session.endAt);
-    if (edition && (start < time(edition.startAt) - EDGE_MS || end > time(edition.endAt) + EDGE_MS)) {
+    if (event && (start < time(event.startAt) - EDGE_MS || end > time(event.endAt) + EDGE_MS)) {
       warnings.push({ path: ["items", index, "startAt"], message: "Outside the event hours." });
     }
     const previous = timed[position - 1]?.session;
@@ -97,27 +98,40 @@ export function sessionWarnings(sessions: Session[], { edition, speakers = [] }:
   return warnings;
 }
 
-export function editionWarnings(edition: Edition): ContentIssue[] {
-  const url = edition.registration?.url ?? "";
+function yearOf(event: EventDoc): number | null {
+  try {
+    return eventYear(event);
+  } catch {
+    return null;
+  }
+}
+
+export function eventWarnings(event: EventDoc): ContentIssue[] {
+  const warnings: ContentIssue[] = [];
+  const year = yearOf(event);
+  const url = event.registration?.url ?? "";
   const years: string[] = url.match(/(?<!\d)20\d{2}(?!\d)/g) ?? [];
-  if (years.length === 0 || years.includes(String(edition.year))) return [];
-  return [
-    {
+  if (year !== null && years.length && !years.includes(String(year))) {
+    warnings.push({
       path: ["registration", "url"],
-      message: `This link points to the ${years.at(-1)} event page, but this is DevFest ${edition.year}.`,
-    },
-  ];
+      message: `This link points to the ${years.at(-1)} event page, but this event is in ${year}.`,
+    });
+  }
+  if (!event.online && !event.venue?.name) {
+    warnings.push({ path: ["venue", "name"], message: "Add a venue, or mark the event as online." });
+  }
+  return warnings;
 }
 
 export function sectionWarnings(sectionId: string, value: Doc, context: WarningContext = {}): ContentIssue[] {
   const warnings = testContentWarnings(value);
   const items = (value.items ?? []) as Doc[];
   const parsed = parseSectionId(sectionId);
-  if (parsed.type === "edition" && !parsed.collection) warnings.push(...editionWarnings(value as Edition));
-  if (parsed.type === "edition" && parsed.collection === "sessions") {
+  if (parsed.type === "event" && !parsed.collection) warnings.push(...eventWarnings(value as EventDoc));
+  if (parsed.type === "event" && parsed.collection === "sessions") {
     warnings.push(...sessionWarnings(items as Session[], context));
   }
-  if (parsed.type === "edition" && (parsed.collection === "partners" || parsed.collection === "sponsors")) {
+  if (parsed.type === "event" && (parsed.collection === "partners" || parsed.collection === "sponsors")) {
     warnings.push(...duplicateUrlWarnings(items as (Partner | Sponsor)[]));
   }
   return warnings;

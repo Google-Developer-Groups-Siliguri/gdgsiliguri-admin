@@ -201,7 +201,11 @@ export function ShowcaseQueue({ status, submissions, featured }: ShowcaseQueuePr
                 </span>
                 <span className="text-body-small text-on-surface-variant">
                   {submission.payload.team.map((member) => member.name).join(", ")}
-                  {submission.payload.edition ? ` · DevFest ${submission.payload.edition}` : ""} ·{" "}
+                  {submission.payload.eventId
+                    ? ` · ${submission.payload.eventId}`
+                    : submission.payload.edition
+                      ? ` · DevFest ${submission.payload.edition}`
+                      : ""} ·{" "}
                   <RelativeTime iso={submission.submittedAt} />
                 </span>
               </button>

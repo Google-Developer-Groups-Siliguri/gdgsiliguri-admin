@@ -72,11 +72,20 @@ test.describe("dashboard", () => {
   test("shows every section with its state", async ({ page }) => {
     await signInAs(page, TEST_USERS.owner);
     const sections = page.getByRole("region", { name: "Sections" });
-    for (const name of ["2026 · Event", "2026 · Agenda", "2026 · Speakers", "2026 · Sponsors", "Team", "Reviews", "Events"]) {
+    const sectionNames = [
+      "DevFest Siliguri 2026 · Details",
+      "DevFest Siliguri 2026 · Agenda",
+      "DevFest Siliguri 2026 · Speakers",
+      "DevFest Siliguri 2026 · Sponsors",
+      "Team",
+      "Reviews",
+      "Community FAQ",
+    ];
+    for (const name of sectionNames) {
       await expect(sections.getByRole("link", { name, exact: true })).toBeVisible();
     }
     await expect(sections.getByText("19 items")).toBeVisible();
-    await expect(page.getByRole("main").getByText("DevFest Siliguri")).toBeVisible();
+    await expect(page.getByRole("region", { name: "DevFest Siliguri 2026" })).toBeVisible();
   });
 
   test("quick toggle turns a section off and on after confirming", async ({ page }) => {
@@ -117,7 +126,7 @@ test.describe("section header", () => {
   });
 
   test("publishing an unchanged section is not offered", async ({ page }) => {
-    await signInAs(page, TEST_USERS.owner, "/devfest/2026/faq");
+    await signInAs(page, TEST_USERS.owner, "/events/devfest-2026/faq");
     await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Discard", exact: true, includeHidden: true })).toBeDisabled();
   });

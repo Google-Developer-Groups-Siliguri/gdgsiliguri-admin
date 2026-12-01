@@ -22,7 +22,7 @@ async function loadShell(): Promise<ShellData> {
 
 async function loadRegistry(): Promise<RegistryInput> {
   const user = await getCurrentAdmin();
-  if (!user) return { activeEdition: new Date().getFullYear(), editionYears: [], modules: [] };
+  if (!user) return { featuredEventId: null, events: [], modules: [] };
   return loadRegistryInput(db());
 }
 

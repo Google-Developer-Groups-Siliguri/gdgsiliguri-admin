@@ -8,7 +8,7 @@ import { ItemFormShell, useItemForm, warningsByField } from "@/components/editor
 import type { ItemFormProps } from "@/components/editor/ListEditor";
 import { ListSectionEditor, useEditingSection } from "@/components/editor/ListSectionEditor";
 import type { SectionState } from "@/lib/cms/repository";
-import type { ModuleItem } from "@/lib/schema/v2";
+import type { ModuleItem } from "@/lib/schema/v3";
 import type { FieldMeta } from "@/lib/schema/v2/modules";
 
 import { useItemSchema } from "./forms";

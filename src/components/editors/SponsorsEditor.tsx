@@ -13,7 +13,7 @@ import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
 import { LEGACY_SPONSOR_TIERS } from "@/lib/legacy/format";
-import { SPONSOR_TIERS, type Sponsor, type SponsorTier } from "@/lib/schema/v2";
+import { SPONSOR_TIERS, type Sponsor, type SponsorTier } from "@/lib/schema/v3";
 
 import { useItemSchema } from "./forms";
 

@@ -8,7 +8,7 @@ import { IdNote, ListSectionEditor } from "@/components/editor/ListSectionEditor
 import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
-import type { Partner } from "@/lib/schema/v2";
+import type { Partner } from "@/lib/schema/v3";
 
 import { useItemSchema } from "./forms";
 

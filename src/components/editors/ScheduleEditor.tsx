@@ -25,12 +25,12 @@ import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
 import { sortSessions } from "@/lib/legacy/to-rtdb";
-import { SESSION_LEVELS, SESSION_TYPES, type Edition, type Session, type Speaker } from "@/lib/schema/v2";
+import { SESSION_LEVELS, SESSION_TYPES, type Event, type Session, type Speaker } from "@/lib/schema/v3";
 import { addDays, formatLegacyDate, formatLegacyTime, toMillis } from "@/lib/time/tz";
 
 import { useItemSchema } from "./forms";
 
-type ScheduleContext = { edition: Edition; speakers: Speaker[] };
+type ScheduleContext = { event: Event; speakers: Speaker[] };
 
 const Context = createContext<ScheduleContext | null>(null);
 
@@ -54,10 +54,10 @@ export function isSessionType(type: string | undefined): boolean {
   return SESSION_KINDS.has(type ?? "");
 }
 
-function editionDays(edition: Edition): string[] {
-  const zone = edition.timeZone;
-  const first = formatLegacyDate(edition.startAt, zone);
-  const last = formatLegacyDate(edition.endAt, zone);
+function eventDays(event: Event): string[] {
+  const zone = event.timeZone;
+  const first = formatLegacyDate(event.startAt, zone);
+  const last = formatLegacyDate(event.endAt, zone);
   const days = [first];
   while (days.length < 7 && days.at(-1)! < last) days.push(addDays(days.at(-1)!, 1));
   return days;
@@ -121,8 +121,8 @@ function SpeakersInput({ control, speakers }: { control: Control<Session>; speak
 }
 
 function SessionForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Session>) {
-  const { edition, speakers } = use(Context)!;
-  const zone = edition.timeZone;
+  const { event, speakers } = use(Context)!;
+  const zone = event.timeZone;
   const form = useItemForm<Session>(useItemSchema<Session>(), item, isNew);
   const warnings = warningsByField(issues);
   const { control, setValue, getValues } = form;
@@ -132,7 +132,7 @@ function SessionForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Se
     setValue("type", next ? "talk" : "other", { shouldDirty: true, shouldValidate: true });
     if (!next) setValue("speakerIds", [], { shouldDirty: true });
   };
-  const days = editionDays(edition);
+  const days = eventDays(event);
   const day = startAt ? formatLegacyDate(startAt, zone) : days[0];
   const minutes = startAt && endAt ? Math.round((toMillis(endAt) - toMillis(startAt)) / MINUTE) : null;
 
@@ -197,7 +197,7 @@ function SessionForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Se
           name="trackId"
           label="Track"
           noneLabel="No track"
-          options={edition.tracks.map((track) => ({ value: track.id, label: track.label }))}
+          options={event.tracks.map((track) => ({ value: track.id, label: track.label }))}
         />
       )}
       <TextInput control={control} name="room" label="Room" supportingText="Leave empty for the main hall" />
@@ -222,9 +222,9 @@ function timeRange(session: Session, zone: string): string {
   return `${formatLegacyTime(session.startAt, zone)} – ${formatLegacyTime(session.endAt, zone)}`;
 }
 
-function nextSession(sessions: Session[], edition: Edition): Session {
+function nextSession(sessions: Session[], event: Event): Session {
   const last = sortSessions(sessions.filter((session) => session.startAt && session.endAt)).at(-1);
-  const startAt = last?.endAt ?? edition.startAt;
+  const startAt = last?.endAt ?? event.startAt;
   return {
     id: "",
     title: "",
@@ -255,32 +255,32 @@ function sortForSchedule(sessions: Session[]): Session[] {
   return [...sortSessions(timed.map((session, index) => ({ ...session, order: (index + 1) * 10 }))), ...untimed];
 }
 
-function requestedSession(params: URLSearchParams, sessions: Session[], edition: Edition): Editing<Session> {
+function requestedSession(params: URLSearchParams, sessions: Session[], event: Event): Editing<Session> {
   const sessionId = params.get("session");
   const index = sessionId ? sessions.findIndex((session) => session.id === sessionId) : -1;
   if (index >= 0) return { index, item: sessions[index] };
   const speakerId = params.get("speaker");
   if (!speakerId) return null;
-  return { index: null, item: { ...nextSession(sessions, edition), speakerIds: [speakerId] } };
+  return { index: null, item: { ...nextSession(sessions, event), speakerIds: [speakerId] } };
 }
 
 type ScheduleEditorProps = {
   state: SectionState<{ items: Session[] }>;
   visibility: Visibility;
-  edition: Edition;
+  event: Event;
   speakers: Speaker[];
 };
 
-export function ScheduleEditor({ state, visibility, edition, speakers }: ScheduleEditorProps) {
-  const zone = edition.timeZone;
+export function ScheduleEditor({ state, visibility, event, speakers }: ScheduleEditorProps) {
+  const zone = event.timeZone;
   const people = new Map(speakers.map((speaker) => [speaker.id, speaker]));
-  const tracks = new Map(edition.tracks.map((track) => [track.id, track]));
+  const tracks = new Map(event.tracks.map((track) => [track.id, track]));
   const [shift, setShift] = useState<{ session: Session; minutes: string } | null>(null);
   const params = useSearchParams();
-  const [initialEditing] = useState(() => requestedSession(params, state.draft.items, edition));
+  const [initialEditing] = useState(() => requestedSession(params, state.draft.items, event));
 
   return (
-    <Context value={{ edition, speakers }}>
+    <Context value={{ event, speakers }}>
       <ListSectionEditor<Session>
         state={state}
         visibility={visibility}
@@ -290,7 +290,7 @@ export function ScheduleEditor({ state, visibility, edition, speakers }: Schedul
         wideDialog
         prepareItems={sortForSchedule}
         initialEditing={initialEditing}
-        warnings={(draft) => sectionWarnings(state.id, draft, { edition, speakers })}
+        warnings={(draft) => sectionWarnings(state.id, draft, { event, speakers })}
         summarize={(session) => {
           const names = session.speakerIds.map((id) => people.get(id)?.name ?? id);
           const track = session.trackId ? tracks.get(session.trackId) : undefined;
@@ -308,7 +308,7 @@ export function ScheduleEditor({ state, visibility, edition, speakers }: Schedul
             badge: track ? { label: track.label, color: track.color } : undefined,
           };
         }}
-        createItem={(items) => nextSession(items, edition)}
+        createItem={(items) => nextSession(items, event)}
         Form={SessionForm}
         aside={(editor) =>
           shift && (

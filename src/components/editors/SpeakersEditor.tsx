@@ -14,24 +14,24 @@ import { Icon } from "@/components/m3/Icon";
 import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
-import type { Edition, Session, Speaker } from "@/lib/schema/v2";
+import type { Event, Session, Speaker } from "@/lib/schema/v3";
 import { isHttpsUrl } from "@/lib/url";
 
 import { PERSON_LINKS, useItemSchema } from "./forms";
 
-type SpeakerContext = { edition: Edition; sessions: Session[] };
+type SpeakerContext = { event: Event; sessions: Session[] };
 
 const Context = createContext<SpeakerContext | null>(null);
 
-function frameFor(edition: Edition, trackId: string | undefined): string {
-  const track = edition.tracks.find((candidate) => candidate.id === trackId);
-  return track?.frame?.url || edition.speakerFrameDefault?.url || "";
+function frameFor(event: Event, trackId: string | undefined): string {
+  const track = event.tracks.find((candidate) => candidate.id === trackId);
+  return track?.frame?.url || event.speakerFrameDefault?.url || "";
 }
 
-function FramePreview({ edition, speaker }: { edition: Edition; speaker: Speaker }) {
-  const frame = frameFor(edition, speaker.trackId);
+function FramePreview({ event, speaker }: { event: Event; speaker: Speaker }) {
+  const frame = frameFor(event, speaker.trackId);
   const photo = speaker.photo?.url?.trim() ?? "";
-  const track = edition.tracks.find((candidate) => candidate.id === speaker.trackId);
+  const track = event.tracks.find((candidate) => candidate.id === speaker.trackId);
   return (
     <div className="flex items-center gap-4 rounded-md bg-surface-container p-3">
       <div className="relative size-28 shrink-0 overflow-hidden rounded-md bg-surface-container-highest">
@@ -58,8 +58,8 @@ function FramePreview({ edition, speaker }: { edition: Edition; speaker: Speaker
   );
 }
 
-function SpeakerSessions({ edition, speaker, talks }: { edition: Edition; speaker: Speaker; talks: Session[] }) {
-  const schedule = `/devfest/${edition.year}/schedule`;
+function SpeakerSessions({ event, speaker, talks }: { event: Event; speaker: Speaker; talks: Session[] }) {
+  const schedule = `/events/${event.id}/schedule`;
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="px-1 pb-1 text-label-large text-on-surface">Sessions</legend>
@@ -120,14 +120,14 @@ function SpeakerForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Sp
         name="trackId"
         label="Track"
         noneLabel="No track"
-        options={context.edition.tracks.map((track) => ({ value: track.id, label: track.label }))}
+        options={context.event.tracks.map((track) => ({ value: track.id, label: track.label }))}
         supportingText="Picks the speaker frame and colour"
       />
-      <FramePreview edition={context.edition} speaker={values} />
+      <FramePreview event={context.event} speaker={values} />
       <MediaInput control={control} name="photo" label="Photo URL" required shape="circle" />
       <MarkdownInput control={control} name="bio" label="Bio" rows={4} />
       <LinksInput control={control} name="links" keys={[...PERSON_LINKS]} />
-      <SpeakerSessions edition={context.edition} speaker={item} talks={talks} />
+      <SpeakerSessions event={context.event} speaker={item} talks={talks} />
     </ItemFormShell>
   );
 }
@@ -135,16 +135,16 @@ function SpeakerForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Sp
 type SpeakersEditorProps = {
   state: SectionState<{ items: Speaker[] }>;
   visibility: Visibility;
-  edition: Edition;
+  event: Event;
   sessions: Session[];
 };
 
-export function SpeakersEditor({ state, visibility, edition, sessions }: SpeakersEditorProps) {
-  const tracks = new Map(edition.tracks.map((track) => [track.id, track]));
+export function SpeakersEditor({ state, visibility, event, sessions }: SpeakersEditorProps) {
+  const tracks = new Map(event.tracks.map((track) => [track.id, track]));
   const talkCount = (speaker: Speaker) =>
     sessions.filter((session) => speaker.id && session.speakerIds.includes(speaker.id)).length;
   return (
-    <Context value={{ edition, sessions }}>
+    <Context value={{ event, sessions }}>
       <ListSectionEditor<Speaker>
         state={state}
         visibility={visibility}
@@ -166,7 +166,7 @@ export function SpeakersEditor({ state, visibility, edition, sessions }: Speaker
         }}
         createItem={() => ({ id: "", name: "", photo: { url: "", alt: "" }, order: 0 })}
         Form={SpeakerForm}
-        filters={edition.tracks.map((track) => ({
+        filters={event.tracks.map((track) => ({
           label: track.label,
           dot: track.color,
           test: (speaker: Speaker) => speaker.trackId === track.id,

@@ -26,6 +26,7 @@
     "schema:export": "tsx scripts/schema-export.ts",
     "schema:check": "tsx scripts/schema-export.ts --check",
     "migrate:v2": "tsx --conditions=react-server scripts/migrate-v2.ts",
+    "migrate:v3": "tsx --conditions=react-server scripts/migrate-v3.ts",
     "verify:parity": "tsx --conditions=react-server scripts/verify-parity.ts",
     "sync:legacy": "tsx --conditions=react-server scripts/sync-legacy.ts",
     "move:cms": "tsx scripts/move-cms.ts",

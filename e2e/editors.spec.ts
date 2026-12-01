@@ -116,25 +116,25 @@ test("community faq: a new question needs both fields and publishes", async ({ p
 });
 
 test("sponsors: move a 2025 sponsor to another tier, then hide them", async ({ page }) => {
-  await openEditor(page, "/devfest/2025/sponsors");
+  await openEditor(page, "/events/devfest-2025/sponsors");
   await page.getByRole("tab", { name: /Gold/ }).click();
   await page.getByRole("button", { name: "More actions for Rise in" }).click();
   await page.getByRole("menuitem", { name: "Move to Silver" }).click();
   await expect(page.getByRole("tab", { name: "Silver (1)" })).toBeVisible();
-  await publish(page, "2025 · Sponsors");
+  await publish(page, "DevFest Siliguri 2025 · Sponsors");
   const bundle = (await readFirestoreDoc("bundles/edition-2025")) as { sponsors: Json[] };
   expect(bundle.sponsors.filter((sponsor) => sponsor.tier === "silver").map((sponsor) => sponsor.name)).toEqual(["Rise in"]);
   const legacy = (await readRtdb("sponsors")) as { gold: Json[] };
   expect(legacy.gold.map((sponsor) => sponsor.sponsorName)).toContain("Rise in");
 
-  await toggle(page, "2025 · Sponsors", false);
+  await toggle(page, "DevFest Siliguri 2025 · Sponsors", false);
   await expect
     .poll(async () => ((await readFirestoreDoc("bundles/edition-2025")) as { sponsors: Json[] }).sponsors)
     .toEqual([]);
 });
 
 test("agenda: speakers and a session for 2026 reach the old app's schedule", async ({ page }) => {
-  await openEditor(page, "/devfest/2026/speakers");
+  await openEditor(page, "/events/devfest-2026/speakers");
   for (const name of ["Ada Speaker", "Grace Speaker"]) {
     const first = name.split(" ")[0];
     await page.getByRole("button", { name: "Add speaker" }).click();
@@ -145,9 +145,9 @@ test("agenda: speakers and a session for 2026 reach the old app's schedule", asy
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect(dialog).toBeHidden();
   }
-  await publish(page, "2026 · Speakers");
+  await publish(page, "DevFest Siliguri 2026 · Speakers");
 
-  await page.goto("/devfest/2026/schedule");
+  await page.goto("/events/devfest-2026/schedule");
   await page.getByRole("button", { name: "Add agenda item" }).click();
   const dialog = page.getByRole("dialog", { name: "Add agenda item" });
   await dialog.getByLabel("Title").fill("Opening keynote");
@@ -161,9 +161,9 @@ test("agenda: speakers and a session for 2026 reach the old app's schedule", asy
   }
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await publish(page, "2026 · Agenda");
+  await publish(page, "DevFest Siliguri 2026 · Agenda");
 
-  await toggle(page, "2026 · Agenda", true);
+  await toggle(page, "DevFest Siliguri 2026 · Agenda", true);
   await expect.poll(() => readRtdb("schedule/enabled")).toBe(true);
   const [slot] = (await readRtdb("schedule/data")) as Json[];
   expect(slot).toEqual({
@@ -181,7 +181,7 @@ test("agenda: speakers and a session for 2026 reach the old app's schedule", asy
 });
 
 test("speakers: a track can be added, changed and removed, and optional text cleared", async ({ page }) => {
-  await openEditor(page, "/devfest/2026/event");
+  await openEditor(page, "/events/devfest-2026/details");
   await page.getByRole("tab", { name: "Tracks" }).click();
   for (const [label, color] of [["Cloud Track", "#4285F4"], ["Web Track", "#34A853"]]) {
     await page.getByRole("button", { name: "Add track" }).click();
@@ -191,9 +191,9 @@ test("speakers: a track can be added, changed and removed, and optional text cle
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect(dialog).toBeHidden();
   }
-  await publish(page, "2026 · Event");
+  await publish(page, "DevFest Siliguri 2026 · Details");
 
-  await page.goto("/devfest/2026/speakers");
+  await page.goto("/events/devfest-2026/speakers");
   await page.getByRole("button", { name: "Add speaker" }).click();
   const added = page.getByRole("dialog", { name: "Add speaker" });
   await added.getByLabel("Name").fill("Tracy Speaker");
@@ -202,8 +202,8 @@ test("speakers: a track can be added, changed and removed, and optional text cle
   await pickTrack(page, added, "Cloud Track");
   await added.getByRole("button", { name: "Add", exact: true }).click();
   await expect(added).toBeHidden();
-  await publish(page, "2026 · Speakers");
-  expect(await readFirestoreDoc("editions/2026/speakers/tracy-speaker")).toMatchObject({ trackId: "cloud-track" });
+  await publish(page, "DevFest Siliguri 2026 · Speakers");
+  expect(await readFirestoreDoc("events/devfest-2026/speakers/tracy-speaker")).toMatchObject({ trackId: "cloud-track" });
 
   const editTracy = async () => {
     await page.getByRole("button", { name: "Edit Tracy Speaker" }).click();
@@ -231,23 +231,23 @@ test("speakers: a track can be added, changed and removed, and optional text cle
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
 
-  await publish(page, "2026 · Speakers");
+  await publish(page, "DevFest Siliguri 2026 · Speakers");
   await expect
     .poll(async () => {
-      const saved = await readFirestoreDoc("editions/2026/speakers/tracy-speaker");
+      const saved = await readFirestoreDoc("events/devfest-2026/speakers/tracy-speaker");
       return { name: saved?.name, hasTrack: "trackId" in (saved ?? {}), hasHeadline: "headline" in (saved ?? {}) };
     })
     .toEqual({ name: "Tracy Speaker", hasTrack: false, hasHeadline: false });
 });
 
 test("event: edit the venue and publish the event details", async ({ page }) => {
-  await openEditor(page, "/devfest/2026/event");
+  await openEditor(page, "/events/devfest-2026/details");
   await page.getByRole("tab", { name: "Venue" }).click();
   await page.getByRole("main").getByLabel("Venue name").fill("Siliguri Convention Centre");
   await page.getByRole("tab", { name: "Perks and notes" }).click();
   await page.getByRole("textbox", { name: "Perk 1" }).fill("Hands-on workshops for everyone");
-  await publish(page, "2026 · Event");
-  expect(((await readFirestoreDoc("editions/2026"))?.venue as Json).name).toBe("Siliguri Convention Centre");
+  await publish(page, "DevFest Siliguri 2026 · Details");
+  expect(((await readFirestoreDoc("events/devfest-2026"))?.venue as Json).name).toBe("Siliguri Convention Centre");
   const live = (await readRtdb("eventDetails")) as Record<string, Json>;
   expect(live.eventVenue.name).toBe("Siliguri Convention Centre");
   expect((live.perks.data as string[])[0]).toBe("Hands-on workshops for everyone");
@@ -255,65 +255,94 @@ test("event: edit the venue and publish the event details", async ({ page }) => 
   expect(live.eventMode).toBe(true);
 });
 
-test("events: create the first event, publish it and turn the section on", async ({ page }) => {
-  await openEditor(page, "/community/events");
-  expect(await readRtdb("events")).toEqual({ enabled: false });
-  await page.getByRole("button", { name: "Add event" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add event" });
-  await dialog.getByLabel("Title").fill("Build with AI Siliguri");
-  await dialog.getByLabel("Tagline").fill("Hands-on with Gemini");
-  await dialog.getByRole("textbox", { name: "Date" }).first().fill("2026-12-20");
-  await dialog.getByRole("textbox", { name: "Date" }).first().blur();
-  await dialog.getByRole("button", { name: "Add speaker" }).click();
-  await dialog.getByLabel("Name").nth(1).fill("Debajit Mallick");
-  await dialog.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(dialog).toBeHidden();
+async function createEvent(page: Page, values: { type: string; title: string; date: string; from?: string }) {
+  await signInAs(page, TEST_USERS.owner, "/events");
+  await page.getByRole("button", { name: "New event…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New event" });
+  await dialog.getByRole("combobox", { name: "Type" }).click();
+  await page.getByRole("option", { name: values.type, exact: true }).click();
+  await dialog.getByLabel("Title").fill(values.title);
+  await dialog.getByRole("textbox", { name: "Date" }).fill(values.date);
+  await dialog.getByRole("textbox", { name: "Date" }).blur();
+  if (values.from) {
+    await dialog.getByRole("combobox", { name: "Copy details from" }).click();
+    await page.getByRole("option", { name: values.from, exact: true }).click();
+  }
+  await dialog.getByRole("button", { name: "Create" }).click();
+}
 
-  await publish(page, "Events");
-  const events = (await readRtdb("events")) as { enabled: boolean; data: Json[] };
-  expect(events.enabled).toBe(false);
-  expect(events.data[0]).toMatchObject({
-    id: "build-with-ai-siliguri",
+test("events: a meetup gets a plain page and reaches the old app's events list", async ({ page }) => {
+  expect(await readRtdb("events")).toEqual({ enabled: false });
+  await createEvent(page, { type: "Build with AI", title: "Build with AI Siliguri", date: "2026-12-20" });
+  await expect(page).toHaveURL("/events/build-with-ai-siliguri-2026/details");
+  await expect(page.getByRole("navigation", { name: "Event parts" }).getByRole("link", { name: "Speakers" })).toBeVisible();
+  expect(await readFirestoreDoc("events/build-with-ai-siliguri-2026")).toBeNull();
+
+  await page.getByRole("main").getByLabel("Tagline or theme").fill("Hands-on with Gemini");
+  await page.getByRole("tab", { name: "Venue" }).click();
+  await page.getByRole("main").getByRole("switch", { name: "Online event" }).click();
+  await publish(page, "Build with AI Siliguri · Details");
+  expect(await readFirestoreDoc("events/build-with-ai-siliguri-2026")).toMatchObject({
+    type: "build-with-ai",
+    tagline: "Hands-on with Gemini",
+    online: true,
+  });
+  const listed = (await readFirestoreDoc("bundles/events")) as { items: Json[] };
+  expect(listed.items.map((event) => event.id)).toContain("build-with-ai-siliguri-2026");
+  const eventPage = (await readFirestoreDoc("bundles/event-build-with-ai-siliguri-2026")) as { sponsors: Json[] };
+  expect(eventPage.sponsors).toEqual([]);
+
+  const legacy = (await readRtdb("events")) as { enabled: boolean; data: Json[] };
+  expect(legacy.enabled).toBe(false);
+  expect(legacy.data[0]).toMatchObject({
+    id: "build-with-ai-siliguri-2026",
     name: "Build with AI Siliguri",
     tagline: "Hands-on with Gemini",
     eventDate: "2026-12-20",
-    speakers: [{ name: "Debajit Mallick", imageUrl: "", description: "" }],
   });
-
-  await toggle(page, "Events", true);
-  await expect.poll(() => readRtdb("events/enabled")).toBe(true);
 });
 
-test("editions: a new edition stays off RTDB until it becomes active", async ({ page }) => {
-  await signInAs(page, TEST_USERS.owner, "/devfest");
-  await page.getByRole("button", { name: "New edition…" }).click();
-  const dialog = page.getByRole("dialog", { name: "New DevFest edition" });
-  await dialog.getByLabel("Year").fill("2027");
-  await dialog.getByRole("textbox", { name: "Date" }).fill("2027-11-13");
-  await dialog.getByRole("textbox", { name: "Date" }).blur();
-  await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(page).toHaveURL("/devfest/2027/event");
-  expect(await readFirestoreDoc("editions/2027")).toBeNull();
+test("events: a new DevFest stays off the old app until it is featured", async ({ page }) => {
+  await createEvent(page, {
+    type: "DevFest",
+    title: "DevFest Siliguri 2027",
+    date: "2027-11-13",
+    from: "DevFest Siliguri 2026",
+  });
+  await expect(page).toHaveURL("/events/devfest-siliguri-2027/details");
+  expect(await readFirestoreDoc("events/devfest-siliguri-2027")).toBeNull();
 
-  await page.getByRole("main").getByLabel("Theme").fill("Build for Bharat");
-  await publish(page, "2027 · Event");
+  await page.getByRole("main").getByLabel("Tagline or theme").fill("Build for Bharat");
+  await page.getByRole("main").getByLabel("Summary").fill("The biggest developer festival in North Bengal.");
+  await publish(page, "DevFest Siliguri 2027 · Details");
   expect(await readFirestoreDoc("bundles/edition-2027")).toMatchObject({ edition: { year: 2027, theme: "Build for Bharat" } });
   expect(await readRtdb("eventDetails/eventDateTime")).toBe("2026-11-14 08:00:00.000");
 
-  async function makeActive(title: string) {
-    await page.getByRole("combobox", { name: "Active DevFest" }).click();
+  async function feature(title: string) {
+    await page.getByRole("combobox", { name: "Featured event" }).click();
     await page.getByRole("option", { name: title }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Switch" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Feature" }).click();
     await publish(page, "Site");
   }
 
   await page.goto("/settings/site");
-  await makeActive("DevFest Siliguri 2027");
-  await expect.poll(() => readRtdb("eventDetails/eventDateTime")).toBe("2027-11-13 08:00:00.000");
+  await feature("DevFest Siliguri 2027");
+  await expect.poll(() => readRtdb("eventDetails/eventDateTime")).toBe("2027-11-13 09:00:00.000");
   expect(await readRtdb("schedule")).toEqual({ enabled: false });
+  const site = (await readFirestoreDoc("bundles/site")) as { featured: { event: Json } };
+  expect(site.featured.event).toMatchObject({ id: "devfest-siliguri-2027" });
 
-  await makeActive("DevFest Siliguri 2026");
+  await feature("DevFest Siliguri 2026");
   await expect.poll(() => readRtdb("eventDetails/eventDateTime")).toBe("2026-11-14 08:00:00.000");
+});
+
+test("events: old DevFest links open the matching event", async ({ page }) => {
+  await signInAs(page, TEST_USERS.owner, "/events");
+  await page.goto("/devfest/2025/speakers");
+  await expect(page).toHaveURL("/events/devfest-2025/speakers");
+  await page.goto("/community/events");
+  await expect(page).toHaveURL("/events");
+  await expect(page.getByRole("main").getByRole("link", { name: "DevFest Siliguri 2026" })).toBeVisible();
 });
 
 test("leaving with unsaved changes asks first", async ({ page }) => {
@@ -332,7 +361,7 @@ test("leaving with unsaved changes asks first", async ({ page }) => {
 });
 
 test("a shown section cannot be emptied until it is turned off", async ({ page }) => {
-  await openEditor(page, "/devfest/2026/faq");
+  await openEditor(page, "/events/devfest-2026/faq");
   const count = await rows(page).getByRole("listitem").count();
   for (let index = 0; index < count; index += 1) {
     await page.getByRole("button", { name: /^More actions for/ }).first().click();
@@ -342,7 +371,7 @@ test("a shown section cannot be emptied until it is turned off", async ({ page }
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Turn it off before removing the last item.", { exact: false }).first()).toBeVisible();
 
-  await toggle(page, "2026 · DevFest FAQ", false);
-  await publish(page, "2026 · DevFest FAQ");
+  await toggle(page, "DevFest Siliguri 2026 · FAQ", false);
+  await publish(page, "DevFest Siliguri 2026 · FAQ");
   expect(await readRtdb("FAQs")).toEqual({ enabled: false });
 });

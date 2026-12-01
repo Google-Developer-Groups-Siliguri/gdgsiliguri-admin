@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { valueAtPath } from "@/lib/content/paths";
 import { strict, type Edition } from "@/lib/schema/v2";
-import { LEGACY_NODES, type LegacyNode } from "@/lib/sections/registry";
+import { LEGACY_NODES, type LegacyNode } from "./nodes";
 
 import { normalizeLegacy } from "./compare";
 import { DEFAULT_FROM_RTDB_OPTIONS, editionFromLabel, fromRtdb, sessionType, type V2Data } from "./from-rtdb";
