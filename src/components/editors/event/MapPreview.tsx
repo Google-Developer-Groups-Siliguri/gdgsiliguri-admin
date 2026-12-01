@@ -1,5 +1,5 @@
 import { Icon } from "@/components/m3/Icon";
-import { MAPS_EMBED_PATTERN } from "@/lib/schema/v2";
+import { MAPS_EMBED_PATTERN } from "@/lib/schema/v3";
 
 export function MapPreview({ url }: { url: string }) {
   if (MAPS_EMBED_PATTERN.test(url)) {

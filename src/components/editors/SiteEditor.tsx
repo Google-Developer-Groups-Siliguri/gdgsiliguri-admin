@@ -14,8 +14,9 @@ import { Select } from "@/components/m3/Select";
 import { Switch } from "@/components/m3/Switch";
 import { TextField } from "@/components/m3/TextField";
 import type { SectionState } from "@/lib/cms/repository";
-import { LINK_KEYS, SITE_SECTION_KEYS, type Edition, type SiteConfig, type SiteSectionKey } from "@/lib/schema/v2";
-import { isEventMode } from "@/lib/schema/v2/event-mode";
+import { LINK_KEYS, SITE_SECTION_KEYS, type SiteConfig, type SiteSectionKey } from "@/lib/schema/v3";
+import { isEventMode } from "@/lib/schema/v3/helpers";
+import type { EventSummary } from "@/lib/sections/registry";
 import { formatEventMoment } from "@/lib/time";
 import { toMillis } from "@/lib/time/tz";
 
@@ -23,38 +24,43 @@ import { docFormSchema } from "./forms";
 
 const SECTION_LABELS: Record<SiteSectionKey, string> = {
   team: "Team",
-  events: "Community events",
+  events: "Events list",
   testimonials: "Reviews",
   faqs: "Community FAQ",
   blogs: "Blog posts",
   showcase: "Project showcase",
-  pastEditions: "Past DevFests",
+  pastEvents: "Past events",
 };
+
+type FeaturableEvent = Required<Pick<EventSummary, "id" | "title" | "startAt" | "endAt">>;
 
 type SiteEditorProps = {
   state: SectionState<SiteConfig>;
-  editions: Pick<Edition, "year" | "title" | "startAt" | "endAt">[];
+  events: FeaturableEvent[];
 };
 
-function eventModeSummary(site: SiteConfig, edition: SiteEditorProps["editions"][number] | undefined): string {
-  const on = isEventMode(site, edition);
+const NO_FEATURE = "__none";
+
+function eventModeSummary(site: SiteConfig, event: FeaturableEvent | undefined): string {
+  const on = isEventMode(site, event);
   if (site.eventMode !== "auto") return `Event mode is ${on ? "ON" : "OFF"} because it is set to ${site.eventMode}.`;
-  if (!edition) return `Event mode is OFF because DevFest ${site.activeEdition} has no dates yet.`;
-  const end = formatEventMoment(toMillis(edition.endAt));
+  if (!event) return "Event mode is OFF because no event is featured.";
+  const end = formatEventMoment(toMillis(event.endAt));
   return on
-    ? `Event mode is currently ON because ${edition.title} ends on ${end}.`
-    : `Event mode is currently OFF. ${edition.title} ends on ${end}.`;
+    ? `Event mode is currently ON because ${event.title} ends on ${end}.`
+    : `Event mode is currently OFF. ${event.title} ends on ${end}.`;
 }
 
-export function SiteEditor({ state, editions }: SiteEditorProps) {
+export function SiteEditor({ state, events }: SiteEditorProps) {
   const editor = useSectionEditor<SiteConfig>(state);
   const { draft, setDraft, def } = editor;
   const schema = useMemo(() => docFormSchema<SiteConfig>(def.schema.strict), [def]);
   const form = useDocForm<SiteConfig>(schema, draft, setDraft);
   const { control } = form;
-  const [pendingEdition, setPendingEdition] = useState<number | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
   const values = useWatch({ control }) as SiteConfig;
-  const active = editions.find((edition) => edition.year === values.activeEdition);
+  const featured = events.find((event) => event.id === values.featuredEventId);
+  const pendingTitle = events.find((event) => event.id === pending)?.title ?? "no featured event";
 
   return (
     <SectionEditorLayout editor={editor as unknown as SectionEditor} describePath={(path) => path.join(" · ")}>
@@ -76,16 +82,22 @@ export function SiteEditor({ state, editions }: SiteEditorProps) {
         <UrlInput control={control} name={"appLinks.ios" as never} label="App Store" leadingIcon="phone_iphone" />
       </FormSection>
 
-      <FormSection title="DevFest" description="Which edition the app and website treat as this DevFest.">
+      <FormSection
+        title="Featured event"
+        description="The event the home page leads with: its banner, countdown, sponsors and partners. The current app keeps showing the latest DevFest."
+      >
         <Controller
           control={control}
-          name="activeEdition"
+          name="featuredEventId"
           render={({ field }) => (
             <Select
-              label="Active DevFest"
-              value={String(field.value)}
-              options={editions.map((edition) => ({ value: String(edition.year), label: edition.title }))}
-              onValueChange={(value) => setPendingEdition(Number(value))}
+              label="Featured event"
+              value={field.value || NO_FEATURE}
+              options={[
+                { value: NO_FEATURE, label: "No featured event" },
+                ...events.map((event) => ({ value: event.id, label: event.title })),
+              ]}
+              onValueChange={(value) => setPending(value)}
             />
           )}
         />
@@ -100,7 +112,7 @@ export function SiteEditor({ state, editions }: SiteEditorProps) {
           ]}
         />
         <p className="px-1 text-body-medium text-on-surface" aria-live="polite">
-          {eventModeSummary(values, active)}
+          {eventModeSummary(values, featured)}
         </p>
         {values.eventMode === "auto" && (
           <Controller
@@ -120,7 +132,7 @@ export function SiteEditor({ state, editions }: SiteEditorProps) {
       </FormSection>
 
       <FormSection
-        title="Community sections"
+        title="Website sections"
         description="What the website and the app show. These change with the next publish."
       >
         {SITE_SECTION_KEYS.map((key) => (
@@ -141,16 +153,20 @@ export function SiteEditor({ state, editions }: SiteEditorProps) {
       </FormSection>
 
       <ConfirmDialog
-        open={pendingEdition !== null}
-        onOpenChange={(open) => !open && setPendingEdition(null)}
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
         icon="swap_horiz"
-        title={`Switch to DevFest ${pendingEdition}?`}
-        description={`After you publish, the app and website will switch to DevFest ${pendingEdition}.`}
-        confirmLabel="Switch"
+        title={`Feature ${pendingTitle}?`}
+        description="After you publish, the website's home page will lead with this event."
+        confirmLabel="Feature"
         onConfirm={() => {
-          if (pendingEdition !== null)
-            form.setValue("activeEdition", pendingEdition, { shouldDirty: true, shouldValidate: true });
-          setPendingEdition(null);
+          if (pending !== null) {
+            form.setValue("featuredEventId", pending === NO_FEATURE ? undefined : pending, {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }
+          setPending(null);
         }}
       />
     </SectionEditorLayout>

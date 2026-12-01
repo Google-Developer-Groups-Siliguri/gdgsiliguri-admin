@@ -10,7 +10,7 @@ import { ListEditor, type ItemFormProps } from "@/components/editor/ListEditor";
 import { withOrder } from "@/components/editor/ListSectionEditor";
 import { Icon } from "@/components/m3/Icon";
 import type { ContentIssue } from "@/lib/cms/errors";
-import { strict, type Track } from "@/lib/schema/v2";
+import { strict, type Track } from "@/lib/schema/v3";
 import { stripEmpty } from "@/lib/schema/v2/clean";
 import { slugify, uniqueSlug } from "@/lib/slug";
 

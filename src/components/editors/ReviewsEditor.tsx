@@ -9,14 +9,15 @@ import { useRegistry } from "@/components/registry/RegistryProvider";
 import type { Visibility } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
 import { sectionWarnings } from "@/lib/cms/warnings";
-import type { Testimonial } from "@/lib/schema/v2";
+import type { Testimonial } from "@/lib/schema/v3";
+import { devfestYearsOf } from "@/lib/sections/registry";
 
 import { useItemSchema } from "./forms";
 
 function ReviewForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Testimonial>) {
   const form = useItemForm<Testimonial>(useItemSchema<Testimonial>(), item, isNew);
   const warnings = warningsByField(issues);
-  const { editionYears } = useRegistry();
+  const editionYears = devfestYearsOf(useRegistry().events);
   const { control } = form;
   return (
     <ItemFormShell form={form} formId={formId} item={item} onSubmit={onSubmit}>

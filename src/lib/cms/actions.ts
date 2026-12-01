@@ -6,7 +6,7 @@ import { AuthorizationError, requireAdmin } from "@/lib/auth/session";
 import type { Role } from "@/lib/auth/roles";
 import { isSectionId, parseSectionId } from "@/lib/sections/registry";
 
-import { createEdition, type NewEdition } from "./editions";
+import { createEvent, deleteEvent, type NewEvent } from "./events";
 import { ContentError, type ContentErrorCode, type ContentIssue, type PublishWarning } from "./errors";
 import { publish, toggleSection, type ToggleOptions } from "./publish";
 import {
@@ -117,21 +117,38 @@ export async function revertAction(sectionId: string, revisionId: string): Promi
   return run(sectionId, (actor) => revertToRevision(sectionId, revisionId, actor));
 }
 
-export async function createEditionAction(input: NewEdition): Promise<ActionResult<{ year: number }>> {
+export async function createEventAction(input: NewEvent): Promise<ActionResult<{ id: string }>> {
   if (!input || typeof input !== "object") return badRequest("Invalid request.");
   try {
     const actor = await requireAdmin("editor");
-    await createEdition(
+    const created = await createEvent(
       {
-        year: Number(input.year),
-        from: Number(input.from),
-        date: String(input.date),
+        type: input.type,
+        title: String(input.title ?? ""),
+        id: input.id ? String(input.id) : undefined,
+        date: String(input.date ?? ""),
+        startTime: String(input.startTime ?? ""),
+        endDate: input.endDate ? String(input.endDate) : undefined,
+        endTime: String(input.endTime ?? ""),
+        from: input.from ? String(input.from) : undefined,
         copyPartners: Boolean(input.copyPartners),
       },
       actor,
     );
     refresh();
-    return { ok: true, data: { year: Number(input.year) } };
+    return { ok: true, data: created };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function deleteEventAction(eventId: string): Promise<ActionResult<null>> {
+  if (typeof eventId !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(eventId)) return badRequest("Unknown event.");
+  try {
+    const actor = await requireAdmin("owner");
+    await deleteEvent(eventId, actor);
+    refresh();
+    return { ok: true, data: null };
   } catch (error) {
     return failure(error);
   }

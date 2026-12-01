@@ -4,7 +4,7 @@ import { createContext, use, useMemo } from "react";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { z } from "zod";
 
-import { EditionSelectInput, MarkdownInput } from "@/components/editor/content-fields";
+import { MarkdownInput, OptionalSelectInput } from "@/components/editor/content-fields";
 import { FormSection } from "@/components/editor/FormSection";
 import { SelectInput, SwitchInput, TextInput } from "@/components/editor/fields";
 import { ItemFormShell, useItemForm, warningsByField } from "@/components/editor/ItemForm";
@@ -13,7 +13,7 @@ import { IdNote, ListSectionEditor, useEditingSection, usePublishedIds } from "@
 import { TextField } from "@/components/m3/TextField";
 import { useRegistry } from "@/components/registry/RegistryProvider";
 import type { SectionState } from "@/lib/cms/repository";
-import { APP_SLOTS, MODULE_TYPES, SOURCE_KIND, WEB_SLOTS, type ModuleDoc, type ModuleType } from "@/lib/schema/v2";
+import { APP_SLOTS, MODULE_TYPES, SOURCE_KIND, WEB_SLOTS, type ModuleDoc, type ModuleType } from "@/lib/schema/v3";
 
 import { itemFormSchema } from "./forms";
 
@@ -37,7 +37,7 @@ const APP_SLOT_LABELS: Record<string, string> = {
 const WEB_SLOT_LABELS: Record<string, string> = {
   page: "Its own page",
   homeSection: "Home page section",
-  devfestSection: "DevFest page section",
+  eventSection: "Event page section",
   none: "Not on the website",
 };
 
@@ -84,7 +84,8 @@ function ModuleForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Mod
   const def = useEditingSection();
   const latestBuild = use(LatestBuildContext);
   const published = usePublishedIds();
-  const { editionYears } = useRegistry();
+  const { events } = useRegistry();
+  const eventOptions = events.map((event) => ({ value: event.id, label: event.title || event.id }));
   const schema = useMemo(
     () => z.preprocess(withSourceKind, itemFormSchema<ModuleDoc>(def)) as unknown as z.ZodType<ModuleDoc, ModuleDoc>,
     [def],
@@ -122,18 +123,19 @@ function ModuleForm({ formId, item, isNew, issues, onSubmit }: ItemFormProps<Mod
         label="Icon"
         supportingText="A Material Symbols name, for example rocket_launch"
       />
-      <EditionSelectInput
+      <OptionalSelectInput
         control={control}
-        name="edition"
-        label="DevFest"
-        years={editionYears}
-        noneLabel="Not tied to a DevFest"
+        name="eventId"
+        label="Event"
+        options={eventOptions}
+        noneLabel={webSlot === "eventSection" ? "Every event page" : "Not tied to an event"}
+        supportingText="An event section only shows on this event's page"
       />
 
       {type === "richText" && <MarkdownInput control={control} name={"source.body" as never} label="Text" required />}
       {type === "showcase" && (
         <FormSection title="Projects" stacked>
-          <NumberInput control={control} name="source.edition" label="Only projects from DevFest" />
+          <NumberInput control={control} name="source.edition" label="Only projects from the DevFest of year" />
           <SwitchInput control={control} name={"source.featuredOnly" as never} label="Featured projects only" />
           <NumberInput control={control} name="source.limit" label="How many" />
         </FormSection>
@@ -208,7 +210,7 @@ export function ModulesEditor({
           secondary: [
             TYPE_LABELS[module.type] ?? module.type,
             WEB_SLOT_LABELS[module.placement?.web?.slot] ?? "",
-            module.edition ? `DevFest ${module.edition}` : "",
+            module.eventId ?? "",
           ]
             .filter(Boolean)
             .join(" · "),

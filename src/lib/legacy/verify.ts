@@ -4,7 +4,7 @@ import type { Database } from "firebase-admin/database";
 import type { Firestore } from "firebase-admin/firestore";
 
 import { createReader } from "@/lib/cms/reader";
-import { LEGACY_NODES } from "@/lib/sections/registry";
+import { LEGACY_NODES } from "./nodes";
 
 import { compareNode, type AllowEntry, type NodeParity } from "./parity";
 import { buildLegacyNode } from "./to-rtdb";
@@ -20,7 +20,7 @@ export async function verifyParity(
   rtdb: Database,
   { normalize = true, allowlist = readAllowlist() }: { normalize?: boolean; allowlist?: AllowEntry[] } = {},
 ): Promise<NodeParity[]> {
-  const sources = await createReader(db).legacySources();
+  const sources = await createReader(db).legacy().legacySources();
   return Promise.all(
     LEGACY_NODES.map(async (node) => {
       const live = (await rtdb.ref(node).get()).val();

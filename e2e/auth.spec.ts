@@ -7,8 +7,8 @@ test.describe("authentication", () => {
   test("protected routes redirect to the login page", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL("/login");
-    await page.goto("/devfest/schedule");
-    await expect(page).toHaveURL("/login?next=%2Fdevfest%2Fschedule");
+    await page.goto("/events/devfest-2026/schedule");
+    await expect(page).toHaveURL("/login?next=%2Fevents%2Fdevfest-2026%2Fschedule");
   });
 
   test("protected API routes answer 401 without a session", async ({ request }) => {
@@ -41,9 +41,9 @@ test.describe("authentication", () => {
   });
 
   test("sign-in returns to the page that was requested", async ({ page }) => {
-    await page.goto("/devfest/2026/schedule");
+    await page.goto("/events/devfest-2026/schedule");
     await signInWithGoogle(page, TEST_USERS.owner);
-    await expect(page).toHaveURL("/devfest/2026/schedule");
+    await expect(page).toHaveURL("/events/devfest-2026/schedule");
     await expect(page.getByRole("heading", { level: 1, name: "Agenda" })).toBeVisible();
   });
 

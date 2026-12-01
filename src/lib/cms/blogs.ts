@@ -88,7 +88,7 @@ export async function syncBlogs(
     else result.added += 1;
   }
   await batch.commit();
-  if (result.added || result.updated) await rebuildBundles(["home"], actor);
+  if (result.added || result.updated) await rebuildBundles(["site"], actor);
   await settingsRef(db(), "blogs").set(
     { lastSyncAt: FieldValue.serverTimestamp(), lastSyncResult: result },
     { merge: true },
@@ -109,14 +109,14 @@ export async function setBlogPinned(slug: string, pinned: boolean, actor: Actor)
   const ref = blogs().doc(slug);
   if (!(await ref.get()).exists) throw new ContentError("That post is not in the list.", "invalid");
   await ref.update({ pinned, updatedAt: FieldValue.serverTimestamp() });
-  await rebuildBundles(["home"], actor);
+  await rebuildBundles(["site"], actor);
   await auditRef(db()).add(auditEntry(actor, "blog_sync", `${pinned ? "Pinned" : "Unpinned"} the post ${slug}`));
 }
 
 export async function hideBlog(slug: string, actor: Actor): Promise<void> {
   await blogs().doc(slug).delete();
   await settingsRef(db(), "blogs").set({ hiddenSlugs: FieldValue.arrayUnion(slug) }, { merge: true });
-  await rebuildBundles(["home"], actor);
+  await rebuildBundles(["site"], actor);
   await auditRef(db()).add(auditEntry(actor, "blog_sync", `Hid the post ${slug}`));
 }
 

@@ -1,19 +1,9 @@
 import { redirect } from "next/navigation";
 
-import { loadRegistry } from "@/lib/cms/queries";
-
-const LEGACY_ROUTES: Record<string, string> = {
-  "event-details": "event",
-  schedule: "schedule",
-  speakers: "speakers",
-  sponsors: "sponsors",
-  partners: "partners",
-  faq: "faq",
-};
+import { devfestId } from "@/lib/legacy/upgrade";
+import { eventHref } from "@/lib/sections/registry";
 
 export default async function Page({ params }: { params: Promise<{ year: string }> }) {
   const { year } = await params;
-  if (/^\d{4}$/.test(year)) redirect(`/devfest/${year}/event`);
-  const { activeEdition } = await loadRegistry();
-  redirect(`/devfest/${activeEdition}/${LEGACY_ROUTES[year] ?? "event"}`);
+  redirect(/^\d{4}$/.test(year) ? eventHref(devfestId(Number(year))) : "/events");
 }

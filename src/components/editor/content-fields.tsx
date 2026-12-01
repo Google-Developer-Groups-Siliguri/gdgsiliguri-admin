@@ -11,7 +11,7 @@ import { Select } from "@/components/m3/Select";
 import { TextField } from "@/components/m3/TextField";
 import { TimePicker } from "@/components/m3/TimePicker";
 import { UrlField } from "@/components/m3/UrlField";
-import type { LinkKey } from "@/lib/schema/v2";
+import type { LinkKey } from "@/lib/schema/v3";
 import { DEFAULT_TIME_ZONE, formatLegacyDate, formatLegacyTime, isoInZone, time12To24 } from "@/lib/time/tz";
 
 import { ImageSlot } from "./ImageSlot";

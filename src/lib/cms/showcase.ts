@@ -5,7 +5,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { FieldValue, type Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 
-import { strict, type ShowcaseItem } from "@/lib/schema/v2";
+import { devfestYears } from "@/lib/legacy/adapter";
+import { devfestId } from "@/lib/legacy/upgrade";
+import { strict, type ShowcaseItem } from "@/lib/schema/v3";
 import { fromFirestore, toFirestore } from "@/lib/schema/v2/convert";
 import { uniqueSlug } from "@/lib/slug";
 import { imageKitConfig, uploadToImageKit, type Fetcher } from "@/lib/uploads/imagekit";
@@ -13,7 +15,9 @@ import { uploadFolder } from "@/lib/uploads/folders";
 
 import { ContentError, issuesFrom } from "./errors";
 import { auditRef, settingsRef, submissionsRef } from "./paths";
+import { eventBundleId } from "./bundles";
 import { rebuildBundles } from "./publish";
+import { createReader } from "./reader";
 import { auditEntry, db, type Actor } from "./repository";
 
 export const MAX_INGEST_BYTES = 32 * 1024;
@@ -42,6 +46,7 @@ export const ingestSchema = z.strictObject({
   tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   imageLinks: z.array(z.string().trim().url()).max(5).optional(),
   edition: z.number().int().min(2000).max(2100),
+  eventId: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
   consent: z.boolean(),
 });
 
@@ -137,6 +142,7 @@ function payloadFrom(body: IngestBody): Submission["payload"] {
     images: [],
     ...(body.tags?.length ? { tags: body.tags } : {}),
     edition: body.edition,
+    eventId: body.eventId ?? devfestId(body.edition),
   };
 }
 
@@ -234,8 +240,15 @@ export async function updateSubmissionPayload(id: string, payload: unknown): Pro
   await ref.update({ payload: toFirestore(result.data) });
 }
 
-async function bundlesFor(edition: number | undefined, actor: Actor): Promise<void> {
-  await rebuildBundles(edition ? ["home", `edition-${edition}`] : ["home"], actor);
+async function bundlesFor(eventId: string | undefined, actor: Actor): Promise<void> {
+  const events = await createReader(db()).events();
+  const known = eventId !== undefined && events.some((event) => event.id === eventId);
+  const year = eventId === undefined ? undefined : devfestYears(events).get(eventId);
+  await rebuildBundles(
+    known ? ["site", eventBundleId(eventId)] : ["site"],
+    actor,
+    year === undefined ? ["home"] : ["home", `edition-${year}`],
+  );
 }
 
 export async function approveSubmission(id: string, actor: Actor): Promise<string> {
@@ -263,7 +276,7 @@ export async function approveSubmission(id: string, actor: Actor): Promise<strin
     reviewedBy: actor.email,
     reviewedAt: FieldValue.serverTimestamp(),
   });
-  await bundlesFor(result.data.edition, actor);
+  await bundlesFor(result.data.eventId, actor);
   await auditRef(db()).add(auditEntry(actor, "showcase_review", `Approved the project ${result.data.title}`));
   return publishedId;
 }
@@ -284,7 +297,7 @@ export async function hideSubmission(id: string, actor: Actor): Promise<void> {
   const { ref, submission } = await loadSubmission(id);
   if (submission.publishedId) await db().collection("showcase").doc(submission.publishedId).delete();
   await ref.update({ status: "hidden", reviewedBy: actor.email, reviewedAt: FieldValue.serverTimestamp() });
-  await bundlesFor(submission.payload.edition, actor);
+  await bundlesFor(submission.payload.eventId, actor);
   await auditRef(db()).add(auditEntry(actor, "showcase_review", `Hid the project ${submission.payload.title}`));
 }
 
@@ -293,7 +306,7 @@ export async function setShowcaseFeatured(showcaseId: string, featured: boolean,
   const snapshot = await ref.get();
   if (!snapshot.exists) throw new ContentError("That project is not published.", "invalid");
   await ref.update({ featured, updatedAt: FieldValue.serverTimestamp() });
-  await bundlesFor(snapshot.get("edition") as number | undefined, actor);
+  await bundlesFor(snapshot.get("eventId") as string | undefined, actor);
 }
 
 export function driveFileId(link: string): string | null {

@@ -4,7 +4,7 @@ import { FieldValue, Timestamp, type Firestore, type Query, type Transaction } f
 
 import { deepEqual } from "@/lib/deep-equal";
 import { adminFirestoreFor } from "@/lib/firebase/admin-app";
-import { DOC_ID_PATTERN, SLUG_PATTERN } from "@/lib/schema/v2";
+import { DOC_ID_PATTERN, SLUG_PATTERN } from "@/lib/schema/v3";
 import { fromFirestore, toFirestore } from "@/lib/schema/v2/convert";
 import { getSectionDef } from "@/lib/sections/server";
 import type { SectionDef } from "@/lib/sections/registry";
@@ -31,6 +31,8 @@ export type AuditAction =
   | "legacy_sync"
   | "migration"
   | "edition_create"
+  | "event_create"
+  | "event_delete"
   | "notification_send";
 
 type Doc = Record<string, unknown>;
@@ -68,7 +70,7 @@ export type AuditEntry = {
 };
 
 const AUDIT_COALESCE_MS = 10 * 60_000;
-const SLUG_COLLECTIONS = /(^|-)(sessions|speakers|sponsors|partners|team|events|modules)$/;
+const SLUG_COLLECTIONS = /(^|-)(sessions|speakers|sponsors|partners|team|modules)$/;
 
 export const db = (): Firestore => adminFirestoreFor();
 
@@ -99,7 +101,7 @@ export function toState(def: SectionDef, doc: CmsSectionDoc): SectionState {
 }
 
 export function notImported(def: SectionDef): ContentError {
-  return new ContentError(`${def.label} has not been migrated yet. Run npm run migrate:v2.`, "not_imported");
+  return new ContentError(`${def.label} has not been migrated yet. Run npm run migrate:v3.`, "not_imported");
 }
 
 export function auditEntry(actor: Actor, action: AuditAction, summary: string, sectionId?: string) {
@@ -143,7 +145,7 @@ function itemName(item: Doc): string {
 
 function slugBase(def: SectionDef, item: Doc, zone: string): string {
   const name = itemName(item);
-  if (!def.id.endsWith("-sessions") || typeof item.startAt !== "string" || !item.startAt) return name;
+  if (!def.id.endsWith("--sessions") || typeof item.startAt !== "string" || !item.startAt) return name;
   try {
     return `${name}-${formatTime24(item.startAt, zone).replace(":", "")}`;
   } catch {

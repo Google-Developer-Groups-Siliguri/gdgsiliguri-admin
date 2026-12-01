@@ -12,7 +12,7 @@ import { useSectionEditor, type SectionEditor } from "@/components/editor/useSec
 import { ConfirmDialog } from "@/components/m3/Dialog";
 import { TextField } from "@/components/m3/TextField";
 import type { SectionState } from "@/lib/cms/repository";
-import type { SiteApp } from "@/lib/schema/v2";
+import type { SiteApp } from "@/lib/schema/v3";
 
 import { docFormSchema } from "./forms";
 

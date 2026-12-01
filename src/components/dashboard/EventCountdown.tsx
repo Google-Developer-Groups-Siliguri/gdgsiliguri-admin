@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { countdown, eventDateParts, formatDateTime } from "@/lib/time";
 
 type EventCountdownProps = {
+  title: string;
   eventAt: number | null;
   registrationClosesAt: number | null;
   venue: string;
@@ -32,7 +33,7 @@ const TILE_RADII = ["28px 8px 8px 28px", "8px", "8px", "8px 28px 28px 8px"];
 
 function Tiles({ values }: { values: [number, string][] }) {
   return (
-    <div className="grid grid-cols-4 gap-1" aria-label="Time until DevFest" role="timer">
+    <div className="grid grid-cols-4 gap-1" aria-label="Time until the event" role="timer">
       {values.map(([value, label], index) => (
         <div
           key={label}
@@ -49,7 +50,14 @@ function Tiles({ values }: { values: [number, string][] }) {
   );
 }
 
-export function EventCountdown({ eventAt, registrationClosesAt, venue, ticketUrl, editHref }: EventCountdownProps) {
+export function EventCountdown({
+  title,
+  eventAt,
+  registrationClosesAt,
+  venue,
+  ticketUrl,
+  editHref,
+}: EventCountdownProps) {
   const now = useNow();
   const remaining = eventAt !== null && now !== null ? countdown(eventAt, now) : null;
   const registrationOpen =
@@ -58,7 +66,7 @@ export function EventCountdown({ eventAt, registrationClosesAt, venue, ticketUrl
 
   return (
     <section
-      aria-label="DevFest Siliguri"
+      aria-label={title}
       className="relative flex h-full flex-col gap-6 overflow-hidden rounded-[clamp(32px,4vw,48px)] bg-primary-container p-[clamp(24px,3.5vw,40px)] text-on-primary-container"
     >
       <div className="shape-cookie9 pointer-events-none absolute -end-28 -top-28 size-80 bg-primary opacity-20" aria-hidden />
@@ -66,7 +74,7 @@ export function EventCountdown({ eventAt, registrationClosesAt, venue, ticketUrl
       <div className="relative flex flex-col gap-3">
         <span className="flex items-center gap-2 text-eyebrow">
           {remaining && <span className="size-2 rounded-full bg-current animate-pulse-dot" aria-hidden />}
-          {date ? `DevFest · ${date.weekday} ${date.day} ${date.month} ${date.year}` : "DevFest · No date set"}
+          {date ? `${title} · ${date.weekday} ${date.day} ${date.month} ${date.year}` : `${title} · No date set`}
         </span>
         <h2 className="font-display text-[clamp(40px,5vw,72px)] leading-[0.88] font-extralight tracking-[-0.05em]">
           Dev<b className="font-black">Fest</b> Siliguri{date && <> <b className="font-black">{date.year}</b></>}
@@ -95,7 +103,7 @@ export function EventCountdown({ eventAt, registrationClosesAt, venue, ticketUrl
           <div className="flex flex-col gap-1 rounded-[28px] bg-surface-container-lowest px-6 py-5 text-on-surface">
             <span className="text-eyebrow text-on-surface-variant">{eventAt ? "That's a wrap" : "Not scheduled"}</span>
             <b className="font-display text-[20px] font-extrabold">
-              {eventAt ? "This DevFest has happened." : "Set the event date in Event details."}
+              {eventAt ? "This event has happened." : "Set the event date in Details."}
             </b>
           </div>
         )}

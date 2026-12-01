@@ -10,7 +10,7 @@ import { IconButton } from "@/components/m3/IconButton";
 import { useSnackbar } from "@/components/m3/Snackbar";
 import { hideBlogAction, pinBlogAction, syncBlogsAction } from "@/lib/cms/blog-actions";
 import type { BlogSyncResult } from "@/lib/cms/blogs";
-import type { Blog } from "@/lib/schema/v2";
+import type { Blog } from "@/lib/schema/v3";
 
 type BlogsManagerProps = {
   posts: Blog[];

@@ -25,7 +25,7 @@ describe("reading collections that predate v2", () => {
     await adminFirestoreFor().doc("events/devfest_2025").set(preV2Event);
   });
 
-  it("leaves out documents that are not v2 content", async () => {
+  it("leaves out documents that are not CMS content", async () => {
     const events = await createReader(adminFirestoreFor()).events();
     expect(events.map((event) => event.id)).not.toContain("devfest_2025");
   });
@@ -36,11 +36,13 @@ describe("reading collections that predate v2", () => {
     expect(JSON.stringify(await rtdbValue("events"))).not.toContain("DevFest Siliguri 2025");
   });
 
-  it("publishes Events and keeps the old document", async () => {
-    const events = await getSection("events");
-    const saved = await saveDraft("events", events.draft, events.draftVersion, { email: "test" });
-    const result = await publish("events", saved.version, { email: "test" });
-    expect(result).toBeTruthy();
+  it("publishes an event and keeps the old document", async () => {
+    const event = await getSection("event-devfest-2026");
+    const saved = await saveDraft("event-devfest-2026", event.draft, event.draftVersion, { email: "test" });
+    const result = await publish("event-devfest-2026", saved.version, { email: "test" });
+    expect(result.bundles).toContain("events");
     expect((await adminFirestoreFor().doc("events/devfest_2025").get()).exists).toBe(true);
+    const listed = await createReader(adminFirestoreFor()).events();
+    expect(listed.map((entry) => entry.id).sort()).toEqual(["devfest-2025", "devfest-2026"]);
   });
 });

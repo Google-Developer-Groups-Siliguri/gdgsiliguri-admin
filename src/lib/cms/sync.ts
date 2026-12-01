@@ -6,8 +6,9 @@ import type { Database } from "firebase-admin/database";
 import { FieldValue, type Timestamp } from "firebase-admin/firestore";
 
 import { adminDatabaseFor } from "@/lib/firebase/admin-app";
-import { buildLegacyNode } from "@/lib/legacy/to-rtdb";
-import { LEGACY_NODES, type LegacyNode } from "@/lib/sections/registry";
+import { LegacyUnavailableError } from "@/lib/legacy/adapter";
+import { LEGACY_NODES, type LegacyNode } from "@/lib/legacy/nodes";
+import { buildLegacyNode, type LegacySources } from "@/lib/legacy/to-rtdb";
 
 import { auditRef, driftRef, legacySyncRef } from "./paths";
 import { createReader } from "./reader";
@@ -79,7 +80,13 @@ export async function syncLegacy(
     paths === "all" ? [...LEGACY_NODES] : paths === "pending" ? (Object.keys(state.pending) as LegacyNode[]) : paths;
   if (targets.length === 0) return result;
 
-  const sources = await createReader(db()).legacySources();
+  let sources: LegacySources;
+  try {
+    sources = await createReader(db()).legacy().legacySources();
+  } catch (error) {
+    if (error instanceof LegacyUnavailableError) return { ...result, skipped: true };
+    throw error;
+  }
   const hashes: Record<string, string> = {};
   const pendingUpdates: Record<string, unknown> = {};
 

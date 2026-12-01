@@ -10,7 +10,7 @@ import type {
   TeamMember,
   Testimonial,
 } from "@/lib/schema/v2";
-import type { LegacyNode } from "@/lib/sections/registry";
+import type { LegacyNode } from "./nodes";
 import { toMillis } from "@/lib/time/tz";
 
 import {

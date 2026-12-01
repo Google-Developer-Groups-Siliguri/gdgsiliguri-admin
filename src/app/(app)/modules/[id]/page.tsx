@@ -7,7 +7,7 @@ import { EditorFallback } from "@/components/section/EditorFallback";
 import { orNotFound } from "@/lib/cms/load";
 import { loadSection } from "@/lib/cms/queries";
 import type { SectionState } from "@/lib/cms/repository";
-import type { ModuleItem } from "@/lib/schema/v2";
+import type { ModuleItem } from "@/lib/schema/v3";
 
 export const metadata: Metadata = { title: "Module" };
 

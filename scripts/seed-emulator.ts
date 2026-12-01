@@ -3,6 +3,7 @@ import "./lib/load-env";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { createExampleEvents } from "../src/lib/cms/example-events";
 import { applyMigration, planMigration } from "../src/lib/cms/migrate";
 import { importFromRtdb } from "../src/lib/content/import";
 import { adminDatabaseFor, adminFirestoreFor } from "../src/lib/firebase/admin-app";
@@ -63,7 +64,7 @@ async function migrateSeed(root: unknown) {
     actor: { email: "seed:emulator script" },
     note: "Migrated from the seed",
   });
-  console.log(`Migrated the seed to Firestore v2 (${result.writes} writes)`);
+  console.log(`Migrated the seed to Firestore v3 events (${result.writes} writes)`);
 }
 
 function readJson(path: string): unknown {
@@ -87,6 +88,10 @@ async function main() {
 
   if (args.get("migrate") === true) {
     await migrateSeed(root);
+    if (args.get("with-events") === true) {
+      const ids = await createExampleEvents({ email: "seed:emulator script" });
+      console.log(`Published example events: ${ids.join(", ")}`);
+    }
     process.exit(0);
   }
 

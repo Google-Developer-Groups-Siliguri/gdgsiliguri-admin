@@ -2,11 +2,13 @@ import "server-only";
 
 import { FieldValue, type Firestore, type WriteBatch } from "firebase-admin/firestore";
 
-import type { V2Data } from "@/lib/legacy/from-rtdb";
+import { buildLegacyBundle, type LegacyBundleId } from "@/lib/legacy/bundles";
+import { legacyActiveYear, devfestYears } from "@/lib/legacy/adapter";
+import { upgradeData, type V2Content, type V3Data } from "@/lib/legacy/upgrade";
 import { toFirestore } from "@/lib/schema/v2/convert";
-import { buildRegistry, type BundleId, type SectionDef } from "@/lib/sections/registry";
+import { buildRegistry, eventSectionId, type SectionDef } from "@/lib/sections/registry";
 
-import { buildBundle, bundlePath } from "./bundles";
+import { buildBundle, bundlePath, eventBundleId, type BundleId } from "./bundles";
 import { ContentError, issuesFrom, type ContentIssue } from "./errors";
 import { auditRef, legacySyncRef, revisionsRef, sectionRef, sectionsRef } from "./paths";
 import { createReader } from "./reader";
@@ -17,36 +19,56 @@ type Doc = Record<string, unknown>;
 
 const BATCH_LIMIT = 450;
 
-export type MigrationPlan = { sections: { def: SectionDef; value: Doc }[]; bundles: BundleId[] };
+export type MigrationPlan = {
+  sections: { def: SectionDef; value: Doc }[];
+  bundles: BundleId[];
+  legacyBundles: LegacyBundleId[];
+};
 
-function sectionValues(data: V2Data): Map<string, Doc> {
+function sectionValues(data: V3Data): Map<string, Doc> {
   const values = new Map<string, Doc>([
     ["site-config", data.site],
     ["site-app", data.siteApp],
     ["team", { items: data.team }],
-    ["events", { items: data.events }],
     ["testimonials", { items: data.testimonials }],
     ["faqs", { items: data.faqs }],
     ["modules", { items: data.modules }],
   ]);
-  for (const [year, content] of Object.entries(data.editions)) {
-    values.set(`edition-${year}`, content.doc);
-    values.set(`edition-${year}-sessions`, { items: content.sessions });
-    values.set(`edition-${year}-speakers`, { items: content.speakers });
-    values.set(`edition-${year}-sponsors`, { items: content.sponsors });
-    values.set(`edition-${year}-partners`, { items: content.partners });
-    values.set(`edition-${year}-faqs`, { items: content.faqs });
+  for (const content of data.events) {
+    const { id, ...doc } = content.doc;
+    values.set(eventSectionId(id), doc);
+    values.set(eventSectionId(id, "sessions"), { items: content.sessions });
+    values.set(eventSectionId(id, "speakers"), { items: content.speakers });
+    values.set(eventSectionId(id, "sponsors"), { items: content.sponsors });
+    values.set(eventSectionId(id, "partners"), { items: content.partners });
+    values.set(eventSectionId(id, "faqs"), { items: content.faqs });
   }
   return values;
 }
 
-export function planMigration(data: V2Data): MigrationPlan {
-  const years = Object.keys(data.editions).map(Number);
-  const registry = buildRegistry({ activeEdition: data.site.activeEdition, editionYears: years, modules: [] });
+export function planV3Migration(data: V3Data): MigrationPlan {
+  const events = data.events.map((content) => content.doc);
+  const registry = buildRegistry({
+    featuredEventId: data.site.featuredEventId ?? null,
+    events: events.map((event) => ({ id: event.id, title: event.title, type: event.type, published: true })),
+    modules: [],
+  });
   const values = sectionValues(data);
   const sections = registry.filter((def) => values.has(def.id)).map((def) => ({ def, value: values.get(def.id)! }));
-  const bundles: BundleId[] = ["home", ...years.map((year) => `edition-${year}` as BundleId), "editions"];
-  return { sections, bundles };
+  const years = [...devfestYears(events).values()];
+  const legacyBundles: LegacyBundleId[] =
+    legacyActiveYear(data.site, events) === null
+      ? []
+      : ["home", "editions", ...years.map((year) => `edition-${year}` as const)];
+  return {
+    sections,
+    bundles: ["site", "events", ...events.map((event) => eventBundleId(event.id))],
+    legacyBundles,
+  };
+}
+
+export function planMigration(data: V2Content): MigrationPlan {
+  return planV3Migration(upgradeData(data));
 }
 
 export function validateMigration(plan: MigrationPlan): ContentIssue[] {
@@ -90,7 +112,7 @@ export async function existingSections(db: Firestore): Promise<number> {
 export async function applyMigration(
   db: Firestore,
   plan: MigrationPlan,
-  { actor, note }: { actor: Actor; note: string },
+  { actor, note, versions = {} }: { actor: Actor; note: string; versions?: Record<string, number> },
 ): Promise<{ writes: number }> {
   const issues = validateMigration(plan);
   if (issues.length) throw new ContentError("The migrated data does not pass the strict schemas.", "invalid", issues);
@@ -111,13 +133,14 @@ export async function applyMigration(
       batcher.add((batch) => batch.set(db.doc(def.target.path), { ...toFirestore(parsed), updatedAt: now }));
     }
     const stored = toFirestore(parsed);
+    const version = versions[def.id] ?? 1;
     batcher.add((batch) =>
       batch.set(sectionRef(db, def.id), {
         kind: def.kind,
         scope: def.scope,
         draft: stored,
         published: stored,
-        version: 1,
+        version,
         draftVersion: 1,
         draftUpdatedAt: now,
         draftUpdatedBy: actor.email,
@@ -128,7 +151,7 @@ export async function applyMigration(
     batcher.add((batch) =>
       batch.set(revisionsRef(db, def.id).doc(), {
         data: stored,
-        version: 1,
+        version,
         publishedAt: now,
         publishedBy: actor.email,
         note,
@@ -142,6 +165,10 @@ export async function applyMigration(
   const bundles = new Batcher(db);
   for (const id of plan.bundles) {
     const bundle = toFirestore(await buildBundle(id, read, { generatedAt }));
+    bundles.add((batch) => batch.set(db.doc(bundlePath(id)), bundle));
+  }
+  for (const id of plan.legacyBundles) {
+    const bundle = toFirestore(await buildLegacyBundle(id, read.legacy(), { generatedAt }));
     bundles.add((batch) => batch.set(db.doc(bundlePath(id)), bundle));
   }
   bundles.add((batch) => batch.set(legacySyncRef(db), { pending: {}, lastHashes: {} }));

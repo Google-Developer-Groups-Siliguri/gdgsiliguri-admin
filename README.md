@@ -1,8 +1,9 @@
 # GDG Siliguri Admin
 
 A private content-management site for [gdgsiliguri.com](https://gdgsiliguri.com). Organizers sign in
-with Google and edit everything the public site shows: DevFest details, schedule, speakers,
-sponsors, partners, team, FAQs, reviews and community events. Every section can be turned on or off.
+with Google and edit everything the public site shows: events (DevFest, I/O Extended, meetups and
+the rest) with their agenda, speakers, sponsors, partners and FAQ, plus the team, community FAQ and
+reviews. Every section can be turned on or off. See [Events (Firestore v3)](#events-firestore-v3).
 
 - **Live content** is published to the Firebase Realtime Database, which the public site reads.
 - **Drafts, history and the activity log** are kept in Cloud Firestore.
@@ -56,7 +57,7 @@ Develop against the emulators, never production:
 
 ```bash
 npm run emulators                                                    # terminal 1: auth, firestore, database, UI on :4000
-NEXT_PUBLIC_USE_EMULATORS=true npm run seed:emulator                 # loads seed/rtdb-export.json and imports it
+NEXT_PUBLIC_USE_EMULATORS=true npm run seed:emulator -- --migrate --with-events   # the seed as events, plus an I/O Extended and a meetup
 NEXT_PUBLIC_USE_EMULATORS=true npm run admins:add -- --email you@gmail.com --role owner
 NEXT_PUBLIC_USE_EMULATORS=true npm run dev                           # http://localhost:3000
 ```
@@ -75,9 +76,10 @@ the email you added.
 | `npm run test:integration` | Repository tests against the emulators, in their own namespace |
 | `npm run test:e2e` | Playwright against its own dev server on :3200 and emulator namespace `e2e` |
 | `npm run emulators` | Firebase emulators, saving data to `.emulator-data` |
-| `npm run seed:emulator` | Loads the production snapshot into the emulators and imports it. `-- --migrate` also builds Firestore v2 from it; `-- --v2` loads `schema/examples` instead; `-- --rtdb <file> --firestore <file>` reloads a backup |
+| `npm run seed:emulator` | Loads the production snapshot into the emulators and imports it. `-- --migrate` also builds the events CMS from it (`--with-events` adds example events); `-- --v2` loads `schema/examples` instead; `-- --rtdb <file> --firestore <file>` reloads a backup |
 | `npm run backup` / `backup:prod` | Writes the RTDB root and every Firestore document to `backups/` |
-| `npm run migrate:v2` | Builds Firestore v2 from RTDB and prints a report (dry run; `--apply` writes, `--report-file` saves Markdown, `--ios-url` sets the App Store link if there is one) |
+| `npm run migrate:v3` | Upgrades a Firestore that is already on v2 to events in place; pending drafts and past versions carry over (dry run; `--apply` backs up first) |
+| `npm run migrate:v2` | Builds the CMS (now in the events shape) from RTDB and prints a report (dry run; `--apply` writes, `--report-file` saves Markdown, `--ios-url` sets the App Store link if there is one) |
 | `npm run verify:parity` | Compares RTDB with what Firestore v2 would generate; fails on anything not in `scripts/parity-allowlist.json`. Read-only |
 | `npm run sync:legacy` | Regenerates every legacy RTDB node from Firestore (`--pending` only retries failed ones) |
 | `npm run move:cms` | Copies `admins`, `settings/site` and `auditLog` under `cms/root` (dry run; `--apply` copies) |
@@ -217,6 +219,45 @@ Do these in order with the project owner, and get their go-ahead before each pro
 If step 8 isn't done by **12 Nov 2026**, leave the module off and use the Firebase console for
 DevFest. If a wrong message goes out, FCM can't recall it: send a short correction and tell the
 project owner.
+
+## Events (Firestore v3)
+
+Every event is one `events/{id}` document: DevFest, I/O Extended, Build with AI, Google Cloud,
+meetups, workshops and study jams. **Events → All events** lists them, and **New event** creates a
+draft, optionally copying the venue, branding and tracks from an earlier event. Inside an event, the
+Details, Agenda, Speakers, Sponsors, Partners and FAQ pages each have their own switch, so a meetup
+can leave everything but its details off and still gets a clean page on the website.
+
+- **Website menu:** an event's **Website menu** switch puts it in the site's top menu with a short
+  label and an order.
+- **Featured event:** **Settings → Site** picks the event the home page leads with.
+- **Bundles:** the website reads `bundles/site`, `bundles/events` and `bundles/event-{id}`
+  (`schema/v3`).
+- **The current mobile app** still reads `bundles/home`, `bundles/edition-{year}`, `bundles/editions`
+  and the Realtime Database. `src/lib/legacy/adapter.ts` generates them from the DevFest events in
+  exactly the v2 shape, so `schema/v2` must not change; `src/lib/legacy/adapter.test.ts` checks it
+  against the production snapshot. The app's DevFest is the featured event when that is a DevFest,
+  otherwise the latest DevFest. A DevFest can't be published without a summary, venue, banner and
+  speaker photos, because the app needs them. Once the app reads the v3 bundles, delete
+  `src/lib/legacy` and `schema/v2` and stop writing the old bundles.
+
+### Upgrading production to events
+
+Run by an owner with production credentials and `NEXT_PUBLIC_USE_EMULATORS=false`, after a rehearsal
+on the emulators:
+
+```
+npm run backup:prod
+npm run migrate:v3 -- --production            # dry run: lists every event it will create
+npm run migrate:v3 -- --production --apply    # backs up again, then upgrades
+npm run verify:parity -- --production         # RTDB must still match exactly
+firebase deploy --only firestore:rules,firestore:indexes -P prod
+# deploy this admin build and the website together, then publish one harmless change
+```
+
+The old `editions/*` documents stay for reference; the old `edition-*` CMS sections are removed
+after their past versions are copied. To roll back, restore the backup and redeploy the previous
+builds.
 
 ## Firestore v2 migration (production runbook)
 

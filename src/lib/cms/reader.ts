@@ -1,10 +1,11 @@
 import type { DocumentReference, Firestore, Query, Transaction } from "firebase-admin/firestore";
 
-import type { LegacySources } from "@/lib/legacy/to-rtdb";
+import { legacyReader, type LegacyReader } from "@/lib/legacy/adapter";
 import type {
   Blog,
-  CommunityEvent,
-  Edition,
+  Event,
+  EventContent,
+  EventDoc,
   Faq,
   ModuleDoc,
   ModuleItem,
@@ -16,8 +17,8 @@ import type {
   Sponsor,
   TeamMember,
   Testimonial,
-} from "@/lib/schema/v2";
-import { lenient, strict } from "@/lib/schema/v2";
+} from "@/lib/schema/v3";
+import { lenient, strict } from "@/lib/schema/v3";
 import { fromFirestore } from "@/lib/schema/v2/convert";
 
 import type { BundleReader } from "./bundles";
@@ -29,17 +30,18 @@ type Doc = Record<string, unknown>;
 type Parser = { parse(value: unknown): unknown; safeParse(value: unknown): { success: boolean } };
 type SchemaKey = { [K in keyof typeof lenient]: (typeof lenient)[K] extends Parser ? K : never }[keyof typeof lenient];
 
+const EVENT_DOC = /^events\/([^/]+)$/;
+
 const DOC_SCHEMAS: [RegExp, SchemaKey][] = [
   [/^site\/config$/, "siteConfig"],
   [/^site\/app$/, "siteApp"],
-  [/^editions\/\d{4}$/, "edition"],
-  [/^editions\/\d{4}\/sessions$/, "session"],
-  [/^editions\/\d{4}\/speakers$/, "speaker"],
-  [/^editions\/\d{4}\/sponsors$/, "sponsor"],
-  [/^editions\/\d{4}\/partners$/, "partner"],
-  [/^editions\/\d{4}\/faqs$/, "faq"],
+  [EVENT_DOC, "event"],
+  [/^events\/[^/]+\/sessions$/, "session"],
+  [/^events\/[^/]+\/speakers$/, "speaker"],
+  [/^events\/[^/]+\/sponsors$/, "sponsor"],
+  [/^events\/[^/]+\/partners$/, "partner"],
+  [/^events\/[^/]+\/faqs$/, "faq"],
   [/^team$/, "teamMember"],
-  [/^events$/, "communityEvent"],
   [/^testimonials$/, "testimonial"],
   [/^faqs$/, "faq"],
   [/^blogs$/, "blog"],
@@ -54,12 +56,13 @@ function parsePublic(path: string, value: Doc): Doc {
   return key ? (lenient[key].parse(value) as Doc) : value;
 }
 
-// Collections such as events predate v2 and still hold documents the old app reads. Publishing and the
-// migration only write documents that pass the strict schema, so anything else is not v2 content.
-function isV2Doc(path: string, value: Doc): boolean {
+// The events collection also holds documents that old app builds still read, such as
+// events/devfest_2025. Publishing and the migrations only write documents that pass the strict
+// schema, so anything else is not CMS content.
+function isCurrentDoc(path: string, value: Doc): boolean {
   const key = schemaKeyFor(path);
   if (!key || strict[key].safeParse(value).success) return true;
-  console.warn(`Skipping ${path}/${String(value.id)}: not a v2 document`);
+  console.warn(`Skipping ${path}: not a v3 document`);
   return false;
 }
 
@@ -68,7 +71,7 @@ export type Overrides = Map<string, Doc | Doc[]>;
 export type FirestoreReader = BundleReader & {
   doc(path: string): Promise<Doc | null>;
   collection(path: string): Promise<(Doc & { id: string })[]>;
-  legacySources(): Promise<LegacySources>;
+  legacy(): LegacyReader;
 };
 
 type ReaderOptions = { tx?: Transaction; overrides?: Overrides; versions?: Record<string, number> };
@@ -86,7 +89,9 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
     memo(`doc:${path}`, async () => {
       if (overrides.has(path)) return overrides.get(path) as Doc;
       const snapshot = await getDoc(db.doc(path));
-      return snapshot.exists ? parsePublic(path, fromFirestore<Doc>(snapshot.data())) : null;
+      if (!snapshot.exists) return null;
+      const value = fromFirestore<Doc>(snapshot.data());
+      return isCurrentDoc(path, value) ? parsePublic(path, value) : null;
     });
 
   const collection = (path: string) =>
@@ -95,7 +100,7 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
       const snapshot = await getQuery(db.collection(path));
       return snapshot.docs
         .map((entry) => ({ ...fromFirestore<Doc>(entry.data()), id: entry.id }))
-        .filter((value) => isV2Doc(path, value))
+        .filter((value) => isCurrentDoc(path, value))
         .map((value) => parsePublic(path, value) as Doc & { id: string });
     });
 
@@ -107,23 +112,28 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
 
   const site = () => required<SiteConfig>("site/config", "Publish the site settings first.");
 
-  const editions = () =>
-    memo("editions", async () => {
-      const listed = await collection("editions");
-      const years = new Set(listed.map((entry) => entry.id));
+  const eventIds = () =>
+    memo("eventIds", async () => {
+      const ids = new Set((await getQuery(db.collection("events").select())).docs.map((entry) => entry.id));
       for (const path of overrides.keys()) {
-        const match = /^editions\/(\d{4})$/.exec(path);
-        if (match) years.add(match[1]);
+        const match = EVENT_DOC.exec(path);
+        if (match) ids.add(match[1]);
       }
-      const docs = await Promise.all([...years].map((year) => doc(`editions/${year}`)));
-      return docs.filter((entry): entry is Doc => entry !== null) as Edition[];
+      return [...ids];
     });
 
-  const editionContent = (year: number) =>
-    memo(`edition:${year}`, async () => {
-      const base = `editions/${year}`;
-      const [edition, sessions, speakers, sponsors, partners, faqs] = await Promise.all([
-        required<Edition>(base, `Publish the DevFest ${year} event details first.`),
+  const events = () =>
+    memo("events", async () => {
+      const ids = await eventIds();
+      const docs = await Promise.all(ids.map(async (id) => [id, await doc(`events/${id}`)] as const));
+      return docs.flatMap(([id, value]) => (value ? [{ ...(value as EventDoc), id } as Event] : []));
+    });
+
+  const eventContent = (id: string) =>
+    memo(`event:${id}`, async (): Promise<EventContent> => {
+      const base = `events/${id}`;
+      const [event, sessions, speakers, sponsors, partners, faqs] = await Promise.all([
+        required<EventDoc>(base, `Publish the details of ${id} first.`),
         collection(`${base}/sessions`),
         collection(`${base}/speakers`),
         collection(`${base}/sponsors`),
@@ -131,7 +141,7 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
         collection(`${base}/faqs`),
       ]);
       return {
-        doc: edition,
+        doc: { ...event, id },
         sessions: sessions as Session[],
         speakers: speakers as Speaker[],
         sponsors: sponsors as Sponsor[],
@@ -146,14 +156,15 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
       return { ...Object.fromEntries(snapshot.docs.map((entry) => [entry.id, entry.data().version])), ...versions };
     });
 
+  let legacy: LegacyReader | undefined;
+
   const reader: FirestoreReader = {
     doc,
     collection,
     site,
-    editions,
-    editionContent,
+    events,
+    eventContent,
     team: () => collection("team") as Promise<TeamMember[]>,
-    events: () => collection("events") as Promise<CommunityEvent[]>,
     testimonials: () => collection("testimonials") as Promise<Testimonial[]>,
     faqs: () => collection("faqs") as Promise<Faq[]>,
     blogs: () => collection("blogs") as Promise<Blog[]>,
@@ -161,17 +172,9 @@ export function createReader(db: Firestore, { tx, overrides = new Map(), version
     modules: () => collection("modules") as Promise<ModuleDoc[]>,
     moduleItems: (moduleId) => collection(`moduleItems/${moduleId}/items`) as Promise<ModuleItem[]>,
     sourceVersions,
-    async legacySources() {
-      const config = await site();
-      const [active, allEditions, team, testimonials, faqs, events] = await Promise.all([
-        editionContent(config.activeEdition),
-        editions(),
-        reader.team(),
-        reader.testimonials(),
-        reader.faqs(),
-        reader.events(),
-      ]);
-      return { site: config, active, editions: allEditions, team, testimonials, faqs, events };
+    legacy() {
+      legacy ??= legacyReader(reader);
+      return legacy;
     },
   };
   return reader;
